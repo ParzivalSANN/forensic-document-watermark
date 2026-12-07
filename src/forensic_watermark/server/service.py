@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from ..data.synthetic_docs import SyntheticDocumentGenerator
+from ..forensics.occlusion_detector import apply_exam_annotations, detect_document_modifications
 from ..pipeline.onnx_runtime import DWTDCTEngine, ONNXWatermarkEngine
 from ..pipeline.perspective import rectify_document, suggest_document_corners
 from ..pipeline.tiling import decode_tiled_page, embed_tiled_page
@@ -48,6 +49,13 @@ DEMO_DOCUMENTS = [
         "classification": "CONFIDENTIAL — INTERNAL ONLY",
         "institution": "ORION ENTERPRISE SECURITY LABS",
         "seed": 404,
+    },
+    {
+        "document_id": "DOC-2026-EXAM",
+        "title": "YZM365 Adli Bilişim Final Sınav Kağıdı — Kurmaca",
+        "classification": "SINAV EVRAKI — GİZLİ",
+        "institution": "SAMSUN ÜNİVERSİTESİ YAZILIM MÜHENDİSLİĞİ",
+        "seed": 505,
     },
 ]
 
@@ -227,6 +235,12 @@ class ForensicWatermarkService:
             block_decoder_fn=engine.decode_tiles,
             enable_phase_search=enable_phase_search,
         )
+        mod_report = detect_document_modifications(
+            rectified_rgb=rectified,
+            tile_diagnostics=decode_res.tile_diagnostics,
+            crc_valid=decode_res.crc_valid,
+            recovered_session_id=decode_res.session_id,
+        )
 
         matched_log = (
             self.db.get_access_log(decode_res.session_id)
@@ -241,6 +255,8 @@ class ForensicWatermarkService:
             "rectified_size": [1024, 1536],
             "tile_size": 256,
             "enable_phase_search": bool(enable_phase_search),
+            "document_condition": mod_report.document_condition,
+            "modification_counts": mod_report.counts,
         }
 
         custody_record = {
@@ -268,12 +284,29 @@ class ForensicWatermarkService:
         return {
             "custody": custody_record,
             "decode_result": decode_res.to_dict(),
+            "modification_report": mod_report.to_dict(),
             "matched_access_log": matched_log,
             "rectified_image_b64": _rgb_to_png_base64(rectified),
             "legal_notice": (
                 "Sistem çıktısı tek başına kesin delil değil, delil zinciri kaydı ve nicel güven skoru "
                 "ile sunulan bir adli soruşturma ipucudur. Oturum günlükleri KVKK kapsamında saklanır."
             ),
+        }
+
+    def simulate_exam_marks_on_image(
+        self,
+        image_bytes: bytes,
+        seed: int = 42,
+        include_redaction: bool = True,
+    ) -> dict[str, Any]:
+        """Overlay realistic handwriting/pen marks, highlighter, and optional redaction onto a page."""
+        rgb = _decode_uploaded_image_bytes(image_bytes)
+        marked = apply_exam_annotations(rgb, seed=seed, include_redaction=include_redaction)
+        return {
+            "width": int(marked.shape[1]),
+            "height": int(marked.shape[0]),
+            "include_redaction": bool(include_redaction),
+            "annotated_image_b64": _rgb_to_png_base64(marked),
         }
 
     def generate_capture_helper_page(

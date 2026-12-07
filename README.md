@@ -18,8 +18,9 @@
   - `distortions.py`: Türevlenebilir perspektif, bulanıklık, renk/aydınlatma, gürültü, DiffJPEG ve PIMoG esinli moiré katmanı.
   - `losses.py`: Mesaj çapraz entropisi + MSE + VGG16 algısal kayıp + harf kenarlarına enerji yönlendiren beyaz zemin maskesi kaybı.
   - `baselines/`: Klasik `DWTDCTWatermark` (2 seviyeli Haar DWT + 8×8 DCT) ve yeniden eğitilebilir `HiDDeNWatermarkNet`.
-- **2. Aşama Adli Meta-Doğrulayıcı (`src/forensic_watermark/forensics/`)**:
-  - `meta_classifier.py`: 20 adli öznitelik çıkarımı ve sızıntısız **7 modelli klasik ML kıyaslaması** (`KNN`, `RandomForest`, `ExtraTrees`, `HistGradientBoosting`, `SVM_RBF`, `LogisticRegression`, `MLP`) — dilim bazlı `F1 min/avg/max`, ROC-AUC, PR-AUC, %95 bootstrap güven aralığı ve çok sınıflı sızıntı kanalı sınıflandırması (`scripts/run_academic_benchmark.py`).
+- **2. Aşama Adli Meta-Doğrulayıcı ve Sınav/Karalama Tespiti (`src/forensic_watermark/forensics/`)**:
+  - `meta_classifier.py`: 23 adli öznitelik çıkarımı ve sızıntısız **7 modelli klasik ML kıyaslaması** (`KNN`, `RandomForest`, `ExtraTrees`, `HistGradientBoosting`, `SVM_RBF`, `LogisticRegression`, `MLP`) — dilim bazlı `F1 min/avg/max`, ROC-AUC, PR-AUC, %95 bootstrap güven aralığı ve 5 sınıflı sızıntı/müdahale kanalı sınıflandırması (`scripts/run_academic_benchmark.py`).
+  - `occlusion_detector.py`: Filigran sonrası sınav kağıdı el yazısı/kalem işareti (`colored_annotation`), fosforlu çizim (`highlighter_mark`), siyah karalama/sansür (`redaction_occlusion`) ve hasarlı blok (`watermark_damaged_tile`) tespiti ile belge durum sınıflandırması.
 - **Proje Bilgi Grafiği (`graphify-out/`)**:
   - `GRAPH_REPORT.md` & `graph.json`: Modül bağımlılık grafiği, veri sızıntısı değişmezleri, doğrulanmış metrikler ve adım günlüğü.
 - **Döşeme, Perspektif Düzeltme ve ONNX (`src/forensic_watermark/pipeline/`)**:

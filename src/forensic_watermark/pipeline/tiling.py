@@ -11,6 +11,7 @@ from typing import Callable
 import numpy as np
 
 from ..coding.payload import compute_false_alarm_probability, decode_session_payload, encode_session_payload
+from ..forensics.occlusion_detector import compute_single_tile_occlusion
 from .metrics import compute_psnr, compute_ssim
 
 
@@ -117,6 +118,7 @@ def decode_tiled_page(
     block_decoder_fn: Callable[[np.ndarray], np.ndarray],
     tile_size: int = 256,
     enable_phase_search: bool = False,
+    occlusion_aware: bool = True,
 ) -> ForensicDecodeResult:
     """Decode tiled watermark with per-tile BCH+CRC, majority consensus, and soft-LLR voting."""
     t0 = time.perf_counter()
@@ -184,7 +186,11 @@ def decode_tiled_page(
         res = decode_session_payload(hard_bits)
         mean_conf = float(np.mean(np.abs(tile_logits)))
         tex_weight = 1.0 + min(2.0, float(tiles_arr[i].std()) / 35.0)
-        soft_weights[i] = max(1e-3, mean_conf) * tex_weight
+        occ_factor = 1.0
+        if occlusion_aware:
+            occ_ratio = compute_single_tile_occlusion(tiles_arr[i])
+            occ_factor = max(0.05, 1.0 - 2.5 * occ_ratio)
+        soft_weights[i] = max(1e-3, mean_conf) * tex_weight * occ_factor
 
         diagnostics.append(
             TileDiagnostic(

@@ -65,6 +65,7 @@ qs("btnCreateSession").addEventListener("click", async () => {
     qs("mSsim").textContent = `${data.embed_metrics.ssim}`;
 
     qs("btnSendToAnalyzer").disabled = false;
+    qs("btnSimulateExamAndSend").disabled = false;
     const dl = qs("btnDownloadWatermarked");
     dl.href = dataUrl;
     dl.download = `session_${data.session_id}_${data.document_id}.png`;
@@ -83,6 +84,29 @@ qs("btnSendToAnalyzer").addEventListener("click", async () => {
   const blob = await (await fetch(state.lastWatermarkedDataUrl)).blob();
   loadSuspectImageBlob(blob, "filigranli_oturum_test.png");
   document.querySelector('.tab-btn[data-tab="analyze"]').click();
+});
+
+// Simulate post-watermark exam handwriting / highlighter / redaction & send to Tab 2
+qs("btnSimulateExamAndSend").addEventListener("click", async () => {
+  if (!state.lastWatermarkedDataUrl) return;
+  const btn = qs("btnSimulateExamAndSend");
+  btn.disabled = true;
+  try {
+    const srcBlob = await (await fetch(state.lastWatermarkedDataUrl)).blob();
+    const fd = new FormData();
+    fd.append("file", srcBlob, "watermarked_page.png");
+    fd.append("include_redaction", "true");
+    const res = await fetch("/api/demo/simulate-exam-marks", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Simülasyon hatası");
+    const markedBlob = await (await fetch(`data:image/png;base64,${data.annotated_image_b64}`)).blob();
+    loadSuspectImageBlob(markedBlob, "sinav_kalemli_karalamali.png");
+    document.querySelector('.tab-btn[data-tab="analyze"]').click();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 // TAB 2: Suspect upload & 4-corner canvas
@@ -298,7 +322,17 @@ function renderForensicResults(data) {
   qs("btnOpenReportHtml").href = `/api/custody/${c.case_id}/report?format=html`;
   qs("btnOpenReportJson").href = `/api/custody/${c.case_id}/report?format=json`;
 
-  // Draw rectified image + primary-grid tile consensus overlay
+  const mod = data.modification_report;
+  const modBox = qs("resModSummary");
+  if (mod) {
+    modBox.style.display = "block";
+    const cnt = mod.counts || {};
+    modBox.innerHTML = `<strong>Belge Müdahale Sınıflandırması:</strong> <span class="badge">${mod.document_condition}</span><br/>Kalem/İşaret: <b>${cnt.colored_annotation || 0}</b> | Fosforlu: <b>${cnt.highlighter_mark || 0}</b> | Karalama/Sansür: <b>${cnt.redaction_occlusion || 0}</b> | Hasarlı Blok: <b>${cnt.watermark_damaged_tile || 0}</b>`;
+  } else {
+    modBox.style.display = "none";
+  }
+
+  // Draw rectified image + primary-grid tile consensus overlay + detected modification bounding boxes
   const rImg = new Image();
   rImg.onload = () => {
     const oc = qs("rectifiedOverlayCanvas");
@@ -309,7 +343,7 @@ function renderForensicResults(data) {
 
     (d.tile_diagnostics || []).filter((t) => t.offset_label === "(0,0)").forEach((t) => {
       const matched = t.valid && t.session_id === c.recovered_session_id;
-      octx.fillStyle = matched ? "rgba(22, 163, 74, 0.22)" : "rgba(220, 38, 38, 0.14)";
+      octx.fillStyle = matched ? "rgba(22, 163, 74, 0.18)" : "rgba(220, 38, 38, 0.14)";
       octx.fillRect(t.x, t.y, 256, 256);
       octx.strokeStyle = matched ? "#16a34a" : "#94a3b8";
       octx.lineWidth = 2;
@@ -318,6 +352,25 @@ function renderForensicResults(data) {
       octx.font = "bold 18px sans-serif";
       octx.fillText(matched ? `OK (err:${t.errors_corrected})` : "—", t.x + 12, t.y + 28);
     });
+
+    if (mod && Array.isArray(mod.regions)) {
+      const colorMap = {
+        colored_annotation: { stroke: "#2563eb", label: "Kalem/İşaret" },
+        highlighter_mark: { stroke: "#d97706", label: "Fosforlu" },
+        redaction_occlusion: { stroke: "#dc2626", label: "Karalama/Sansür" },
+      };
+      mod.regions.forEach((reg) => {
+        const style = colorMap[reg.label];
+        if (!style || !reg.bbox) return;
+        const [bx, by, bw, bh] = reg.bbox;
+        octx.strokeStyle = style.stroke;
+        octx.lineWidth = 3;
+        octx.strokeRect(bx, by, bw, bh);
+        octx.fillStyle = style.stroke;
+        octx.font = "bold 14px sans-serif";
+        octx.fillText(style.label, bx + 4, Math.max(16, by - 5));
+      });
+    }
   };
   rImg.src = `data:image/png;base64,${data.rectified_image_b64}`;
 }

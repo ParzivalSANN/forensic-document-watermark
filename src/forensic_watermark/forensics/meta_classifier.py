@@ -37,7 +37,7 @@ import torch
 from ..coding.payload import decode_session_payload, get_bch
 from ..data.synthetic_docs import SyntheticDocumentGenerator
 from ..models.distortions import ScreenCameraDistortionLayer
-from ..pipeline.tiling import embed_tiled_page
+from .occlusion_detector import _extract_masks, apply_exam_annotations
 
 FEATURE_NAMES = [
     "logit_abs_mean",
@@ -60,6 +60,9 @@ FEATURE_NAMES = [
     "min_bch_errors_norm",
     "highfreq_energy_mean",
     "offwhite_std_mean",
+    "annotation_area_ratio",
+    "redaction_area_ratio",
+    "occluded_tile_ratio",
 ]
 
 CHANNEL_CLASSES = [
@@ -67,6 +70,7 @@ CHANNEL_CLASSES = [
     "clean_screenshot",
     "screen_camera_distorted",
     "cropped_partial",
+    "annotated_exam_or_redacted",
 ]
 
 
@@ -89,7 +93,7 @@ def _slice_tiles_rgb(image_rgb: np.ndarray, tile_size: int = 256) -> np.ndarray:
 
 
 def extract_forensic_features(tiles_rgb: np.ndarray, tile_logits: np.ndarray) -> dict[str, float]:
-    """Extract 20 interpretable forensic features from page tiles [N,H,W,3] and logits [N,96]."""
+    """Extract 23 interpretable forensic features from page tiles [N,H,W,3] and logits [N,96]."""
     logits = np.asarray(tile_logits, dtype=np.float32)
     if logits.ndim == 1:
         logits = logits[None, :]
@@ -158,6 +162,18 @@ def extract_forensic_features(tiles_rgb: np.ndarray, tile_logits: np.ndarray) ->
     hf_energy = float(np.mean(np.abs(lap)))
     tile_std = float(np.mean(np.std(gray, axis=(1, 2))))
 
+    # Post-watermark occlusion & annotation ratios across tiles
+    ann_ratios: list[float] = []
+    rd_ratios: list[float] = []
+    occ_flags: list[float] = []
+    for tile in np.asarray(tiles_rgb, dtype=np.uint8):
+        col_m, hl_m, rd_m = _extract_masks(tile)
+        ann_r = float(np.mean((col_m > 0) | (hl_m > 0)))
+        rd_r = float(np.mean(rd_m > 0))
+        ann_ratios.append(ann_r)
+        rd_ratios.append(rd_r)
+        occ_flags.append(1.0 if (ann_r + rd_r) >= 0.05 else 0.0)
+
     feats = {
         "logit_abs_mean": float(np.mean(abs_l)),
         "logit_abs_std": float(np.std(abs_l)),
@@ -179,6 +195,9 @@ def extract_forensic_features(tiles_rgb: np.ndarray, tile_logits: np.ndarray) ->
         "min_bch_errors_norm": float(min_bch_err / 10.0),
         "highfreq_energy_mean": hf_energy,
         "offwhite_std_mean": tile_std,
+        "annotation_area_ratio": float(np.mean(ann_ratios)) if ann_ratios else 0.0,
+        "redaction_area_ratio": float(np.mean(rd_ratios)) if rd_ratios else 0.0,
+        "occluded_tile_ratio": float(np.mean(occ_flags)) if occ_flags else 0.0,
     }
     return {k: float(np.nan_to_num(v, nan=0.0, posinf=1.0, neginf=0.0)) for k, v in feats.items()}
 
@@ -202,8 +221,10 @@ def _generate_split_features(
     num_pages: int,
     seed: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[str]]:
+    from ..pipeline.tiling import embed_tiled_page
+
     gen = SyntheticDocumentGenerator()
-    distortion = ScreenCameraDistortionLayer(enable_perspective=False)
+    distortion = ScreenCameraDistortionLayer(enable_perspective=False, enable_annotation=False)
     rng = np.random.default_rng(seed)
 
     rows: list[list[float]] = []
@@ -217,16 +238,20 @@ def _generate_split_features(
         sid = int(rng.integers(1, (1 << 24) - 1))
         wm_page, _ = embed_tiled_page(page_rgb, sid, engine.encode_tiles)
 
-        # Positive samples across clean, mild, medium, severe distortions, and 50% crop
+        # Positive samples across clean, mild, medium, severe distortions, 50% crop, and annotated exam
         scenarios = [
-            ("clean", 0.0, False, 1),
-            ("mild", 0.25, False, 2),
-            ("medium", 0.55, False, 2),
-            ("severe", 0.85, False, 2),
-            ("cropped", 0.20, True, 3),
+            ("clean", 0.0, False, False, 1),
+            ("mild", 0.25, False, False, 2),
+            ("medium", 0.55, False, False, 2),
+            ("severe", 0.85, False, False, 2),
+            ("cropped", 0.20, True, False, 3),
+            ("annotated", 0.15, False, True, 4),
         ]
-        for slice_name, inten, do_crop, ch_cls in scenarios:
-            sample = _apply_cpu_distortion(wm_page, distortion, inten)
+        for slice_name, inten, do_crop, do_ann, ch_cls in scenarios:
+            sample = wm_page
+            if do_ann:
+                sample = apply_exam_annotations(sample, seed=page_seed + 17, include_redaction=(p_idx % 2 == 0))
+            sample = _apply_cpu_distortion(sample, distortion, inten)
             if do_crop:
                 h, w = sample.shape[:2]
                 sample = sample[128 : 128 + int(h * 0.72), 128 : 128 + int(w * 0.72)]
@@ -238,16 +263,20 @@ def _generate_split_features(
             y_multi.append(ch_cls)
             slices.append(slice_name)
 
-        # Negative (unwatermarked) samples across clean & distorted to balance class counts
+        # Negative (unwatermarked) samples across clean, distorted, cropped, and annotated
         neg_scenarios = [
-            ("clean", 0.0, False),
-            ("mild", 0.25, False),
-            ("medium", 0.55, False),
-            ("severe", 0.85, False),
-            ("cropped", 0.20, True),
+            ("clean", 0.0, False, False),
+            ("mild", 0.25, False, False),
+            ("medium", 0.55, False, False),
+            ("severe", 0.85, False, False),
+            ("cropped", 0.20, True, False),
+            ("annotated", 0.15, False, True),
         ]
-        for slice_name, inten, do_crop in neg_scenarios:
-            sample = _apply_cpu_distortion(page_rgb, distortion, inten)
+        for slice_name, inten, do_crop, do_ann in neg_scenarios:
+            sample = page_rgb
+            if do_ann:
+                sample = apply_exam_annotations(sample, seed=page_seed + 31, include_redaction=(p_idx % 2 == 0))
+            sample = _apply_cpu_distortion(sample, distortion, inten)
             if do_crop:
                 h, w = sample.shape[:2]
                 sample = sample[128 : 128 + int(h * 0.72), 128 : 128 + int(w * 0.72)]

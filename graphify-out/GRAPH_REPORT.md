@@ -35,16 +35,17 @@ flowchart LR
 | Data (H3) | `src/forensic_watermark/data/real_captures.py` | `RealCaptureRecord`, `validate_device_splits`, `RealCaptureTileDataset` | Real phone capture manifest loader; blocks train/test device overlap |
 | Models (H1) | `src/forensic_watermark/models/encoder.py` | `DocumentWatermarkEncoder`, `UNetWatermarkEncoder` | Primary residual multi-scale encoder & Plan-B StegaStamp U-Net |
 | Models (H1) | `src/forensic_watermark/models/decoder.py` | `DocumentWatermarkDecoder` | 5-stage strided CNN + dual global pooling -> 96 logits |
-| Models (H1) | `src/forensic_watermark/models/distortions.py` | `DiffJPEG`, `ScreenCameraDistortionLayer` | Differentiable perspective, blur, color/gamma, noise, DiffJPEG, moiré |
+| Models (H1) | `src/forensic_watermark/models/distortions.py` | `DiffJPEG`, `ScreenCameraDistortionLayer` | Differentiable post-watermark annotations (`enable_annotation`), perspective, blur, color/gamma, noise, DiffJPEG, moiré |
 | Models (GAN) | `src/forensic_watermark/models/discriminator.py` | `SRMHighPassFilter`, `PatchGANDiscriminator` | 3-kernel RGB SRM steganalysis filters + spectral-norm PatchGAN |
 | Models (H1) | `src/forensic_watermark/models/losses.py` | `PerceptualLoss`, `WatermarkLoss` | BCE + MSE + VGG16 perceptual + Sobel off-white background mask loss |
 | Baselines | `src/forensic_watermark/models/baselines/` | `DWTDCTWatermark`, `HiDDeNWatermarkNet` | Classical 2-level Haar DWT + 8×8 DCT & HiDDeN ECCV 2018 baselines |
 | Pipeline | `src/forensic_watermark/pipeline/perspective.py` | `order_corners`, `rectify_document`, `suggest_document_corners` | 4-corner perspective rectification & auto-quadrilateral suggestion |
-| Pipeline | `src/forensic_watermark/pipeline/tiling.py` | `embed_tiled_page`, `decode_tiled_page`, `ForensicDecodeResult` | 256×256 tiling, half-stride phase search, majority + soft-LLR voting, confidence score |
+| Pipeline | `src/forensic_watermark/pipeline/tiling.py` | `embed_tiled_page`, `decode_tiled_page`, `ForensicDecodeResult` | 256×256 tiling, half-stride phase search, occlusion-aware soft-LLR & majority voting, confidence score |
 | Pipeline | `src/forensic_watermark/pipeline/onnx_runtime.py` | `export_to_onnx`, `ONNXWatermarkEngine`, `DWTDCTEngine` | ONNX export + parity check + CPU Runtime |
-| Forensics (ML) | `src/forensic_watermark/forensics/meta_classifier.py` | `FEATURE_NAMES`, `extract_forensic_features`, `run_meta_classifier_benchmark` | 20 forensic features + 7-model benchmark (`KNN`, `RandomForest`, `ExtraTrees`, `HistGradientBoosting`, `SVM_RBF`, `LogisticRegression`, `MLP`) |
+| Forensics (ML) | `src/forensic_watermark/forensics/meta_classifier.py` | `FEATURE_NAMES`, `CHANNEL_CLASSES`, `extract_forensic_features`, `run_meta_classifier_benchmark` | 23 forensic features + 5-class & binary 7-model benchmark (`KNN`, `RandomForest`, `ExtraTrees`, `HistGradientBoosting`, `SVM_RBF`, `LogisticRegression`, `MLP`) |
+| Forensics (Det) | `src/forensic_watermark/forensics/occlusion_detector.py` | `detect_document_modifications`, `apply_exam_annotations`, `ModificationReport` | Bounding-box detection (`colored_annotation`, `highlighter_mark`, `redaction_occlusion`, `watermark_damaged_tile`) & condition classification |
 | Training | `src/forensic_watermark/training/` | `train.py`, `finetune.py`, `evaluate.py` | Curriculum AMP/GAN training, device-disjoint H3 fine-tuning, robustness/FPR/bootstrap CI eval |
-| Server (H4) | `src/forensic_watermark/server/` | `ForensicDatabase`, `ForensicWatermarkService`, `create_app`, `static/*` | FastAPI backend, SQLite KVKK access logs, raw-byte SHA-256 chain of custody, 4-corner loupe UI |
+| Server (H4) | `src/forensic_watermark/server/` | `ForensicDatabase`, `ForensicWatermarkService`, `create_app`, `static/*` | FastAPI backend, `DOC-2026-EXAM`, `/api/demo/simulate-exam-marks`, SHA-256 chain of custody, 4-corner loupe + bbox overlay UI |
 
 ---
 
@@ -73,6 +74,23 @@ flowchart LR
   - Repo: `https://github.com/ParzivalSANN/forensic-document-watermark` (`main` branch, public).
   - Colab notebooks auto-clone repo, mount Google Drive, persist checkpoints & ONNX exports (`DRIVE_DIR/onnx/`).
 - [x] **Step 4 — Academic Enhancements (Zero-Leakage + SRM-PatchGAN + 7-Model Meta-Verifier)**
+  - Added `_SPLIT_POOLS` disjoint train/val/test text & font pools + `--test-dir` and bit-level Precision/Recall/F1/95% Bootstrap CI in `evaluate.py`.
+  - Added `SRMHighPassFilter` + `PatchGANDiscriminator` + `configs/gan_srm.yaml` + optional GAN loop in `train.py`.
+  - Built 20-feature `meta_classifier.py` and benchmarked 7 models on `DWTDCTEngine` (`100` train / `60` test strictly disjoint page samples across clean/mild/medium/severe/cropped):
+    - `ExtraTrees`: **F1 = 0.9667**, **ROC-AUC = 0.9933**, **Slice F1 min/avg/max = 0.9091 / 0.9664 / 1.0000**, **95% CI = [0.9167, 1.0000]**, **Multiclass Macro F1 = 0.9778**
+    - `RandomForest`: **F1 = 0.9508**, **ROC-AUC = 0.9922**, **Slice F1 min/avg/max = 0.8333 / 0.9513 / 1.0000**, **Multiclass Macro F1 = 0.9778**
+    - `KNN`: **F1 = 0.9492**, **ROC-AUC = 0.9911**, **Slice F1 min/avg/max = 0.8333 / 0.9485 / 1.0000**
+    - `SVM_RBF`: **F1 = 0.9091**, **ROC-AUC = 0.9978**, **Slice F1 min/avg/max = 0.7500 / 0.9192 / 1.0000**
+    - `HistGradientBoosting`: **F1 = 0.9062**, **ROC-AUC = 0.9556**, **Slice F1 min/avg/max = 0.8333 / 0.9051 / 0.9231**
+    - `LogisticRegression`: **F1 = 0.8923**, **ROC-AUC = 0.9889**, **Slice F1 min/avg/max = 0.8000 / 0.8981 / 1.0000**
+    - `MLP`: **F1 = 0.8571**, **ROC-AUC = 0.9933**, **Slice F1 min/avg/max = 0.7059 / 0.8665 / 0.9231**
+
+- [x] **Step 5 — Post-Watermark Exam Annotations, Occlusion Detector & 5-Class Classification**
+  - Added differentiable `_apply_post_watermark_annotations` (`enable_annotation=True`, `annotation_prob=0.45`) in `distortions.py` + occlusion-aware soft-LLR weighting in `tiling.py`.
+  - Built `occlusion_detector.py` (`detect_document_modifications`, `apply_exam_annotations`, `ModificationReport`) detecting `colored_annotation`, `highlighter_mark`, `redaction_occlusion`, and `watermark_damaged_tile` bounding boxes and classifying `document_condition` (`CLEAN_VERIFIED`, `ANNOTATED_EXAM_VERIFIED`, `PARTIALLY_REDACTED_VERIFIED`, `TAMPERED_OR_HEAVILY_OCCLUDED`, `UNWATERMARKED_CLEAN`).
+  - Expanded `meta_classifier.py` to `23` features and `5` leak/modification classes (`annotated_exam_or_redacted`).
+  - Integrated `DOC-2026-EXAM`, `POST /api/demo/simulate-exam-marks`, and bounding-box canvas overlay in FastAPI & UI.
+  - Verified **`24 / 24` tests passing (`pytest -v` in `64.66s`)**.
   - Added `_SPLIT_POOLS` disjoint train/val/test text & font pools + `--test-dir` and bit-level Precision/Recall/F1/95% Bootstrap CI in `evaluate.py`.
   - Added `SRMHighPassFilter` + `PatchGANDiscriminator` + `configs/gan_srm.yaml` + optional GAN loop in `train.py`.
   - Built 20-feature `meta_classifier.py` and benchmarked 7 models on `DWTDCTEngine` (`100` train / `60` test strictly disjoint page samples across clean/mild/medium/severe/cropped):

@@ -111,6 +111,7 @@ def create_app(
             return JSONResponse(rec)
 
         matched = rec.get("matched_log_snapshot") or {}
+        doc_cond = (rec.get("analysis_params") or {}).get("document_condition", "—")
         html_body = f"""<!doctype html>
 <html lang="tr">
 <head>
@@ -135,6 +136,7 @@ def create_app(
     <tr><th>Delil Dosyası</th><td>{html.escape(rec['evidence_filename'])} ({rec['evidence_size_bytes']} bayt)</td></tr>
     <tr><th>Delil SHA-256 Özeti</th><td><code>{html.escape(rec['evidence_sha256'])}</code></td></tr>
     <tr><th>Karar (Verdict)</th><td><strong>{html.escape(rec['verdict'])}</strong></td></tr>
+    <tr><th>Belge Müdahale Sınıfı</th><td>{html.escape(str(doc_cond))}</td></tr>
     <tr><th>Kurtarılan Oturum Kimliği</th><td>{rec['recovered_session_id']}</td></tr>
     <tr><th>CRC-16 / BCH Durumu</th><td>CRC Geçerli: {rec['crc_valid']} | BCH Düzeltilen Bit: {rec['bch_errors_corrected']}</td></tr>
     <tr><th>Döşeme Uzlaşısı</th><td>{rec['tiles_valid_consensus']} / {rec['tiles_total']} blok</td></tr>
@@ -164,6 +166,21 @@ def create_app(
             )
         except FileNotFoundError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/demo/simulate-exam-marks")
+    async def simulate_exam_marks(
+        file: UploadFile = File(...),
+        seed: int = Form(42),
+        include_redaction: bool = Form(True),
+    ) -> dict[str, Any]:
+        raw = await file.read()
+        if not raw:
+            raise HTTPException(status_code=400, detail="Empty image uploaded")
+        return service.simulate_exam_marks_on_image(
+            image_bytes=raw,
+            seed=seed,
+            include_redaction=include_redaction,
+        )
 
     static_dir = Path(__file__).parent / "static"
     if static_dir.is_dir():

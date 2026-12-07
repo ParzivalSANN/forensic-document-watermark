@@ -137,6 +137,8 @@ class ScreenCameraDistortionLayer(nn.Module):
         jpeg_max_quality: int = 95,
         noise_max_std: float = 0.035,
         moire_max_amp: float = 0.06,
+        enable_annotation: bool = True,
+        annotation_prob: float = 0.45,
     ) -> None:
         super().__init__()
         self.enable_perspective = enable_perspective
@@ -146,6 +148,8 @@ class ScreenCameraDistortionLayer(nn.Module):
         self.enable_jpeg = enable_jpeg
         self.enable_moire = enable_moire
         self.simple_moire = simple_moire
+        self.enable_annotation = enable_annotation
+        self.annotation_prob = annotation_prob
 
         self.perspective_max_jitter = perspective_max_jitter
         self.blur_max_sigma = blur_max_sigma
@@ -320,12 +324,72 @@ class ScreenCameraDistortionLayer(nn.Module):
 
         return torch.clamp(xf + amp * wave, 0.0, 1.0).to(orig_dtype)
 
+    def _apply_post_watermark_annotations(self, x: torch.Tensor, scale: float) -> torch.Tensor:
+        """Overlay differentiable handwriting strokes, highlighter strips, and small redaction boxes."""
+        if scale <= 1e-4 or self.annotation_prob <= 0.0:
+            return x
+        orig_dtype = x.dtype
+        xf = x.float()
+        b, _, h, w = xf.shape
+        device = xf.device
+
+        ys = torch.linspace(0.0, 1.0, h, device=device, dtype=torch.float32).view(1, 1, h, 1)
+        xs = torch.linspace(0.0, 1.0, w, device=device, dtype=torch.float32).view(1, 1, 1, w)
+
+        # Sample per-item gate so unannotated tiles remain untouched
+        active = (torch.rand(b, 1, 1, 1, device=device) < (self.annotation_prob * min(1.0, scale + 0.25))).float()
+
+        # 1. Pen-stroke handwriting / answer scribble band (blue/red/dark ink)
+        y_center = 0.15 + 0.7 * torch.rand(b, 1, 1, 1, device=device)
+        slope = (torch.rand(b, 1, 1, 1, device=device) * 2.0 - 1.0) * 0.25
+        freq = 16.0 + torch.rand(b, 1, 1, 1, device=device) * 24.0
+        stroke_curve = y_center + slope * (xs - 0.5) + 0.045 * torch.sin(freq * xs)
+        stroke_mask = torch.exp(-((ys - stroke_curve) ** 2) / (2.0 * (0.008 ** 2)))
+        x_span = ((xs > 0.12) & (xs < 0.88)).float()
+        pen_alpha = 0.85 * stroke_mask * x_span
+        pen_palette = torch.tensor(
+            [[0.10, 0.25, 0.72], [0.75, 0.12, 0.16], [0.12, 0.14, 0.18]],
+            device=device,
+            dtype=torch.float32,
+        )
+        pen_idx = torch.randint(0, 3, (b,), device=device)
+        pen_color = pen_palette[pen_idx].view(b, 3, 1, 1)
+
+        # 2. Translucent yellow/cyan highlighter strip
+        hl_y0 = 0.15 + 0.6 * torch.rand(b, 1, 1, 1, device=device)
+        hl_h = 0.06 + 0.05 * torch.rand(b, 1, 1, 1, device=device)
+        hl_x0 = 0.08 + 0.25 * torch.rand(b, 1, 1, 1, device=device)
+        hl_w = 0.35 + 0.30 * torch.rand(b, 1, 1, 1, device=device)
+        hl_mask = (
+            (ys >= hl_y0) & (ys <= hl_y0 + hl_h) & (xs >= hl_x0) & (xs <= hl_x0 + hl_w)
+        ).float()
+        hl_alpha = (0.24 + 0.12 * torch.rand(b, 1, 1, 1, device=device)) * hl_mask * (
+            torch.rand(b, 1, 1, 1, device=device) < 0.65
+        ).float()
+        hl_color = torch.tensor([0.98, 0.94, 0.22], device=device).view(1, 3, 1, 1)
+
+        # 3. Small dark blackout/redaction patch (<= ~10% of tile area)
+        rd_y0 = 0.15 + 0.6 * torch.rand(b, 1, 1, 1, device=device)
+        rd_x0 = 0.15 + 0.55 * torch.rand(b, 1, 1, 1, device=device)
+        rd_mask = (
+            (ys >= rd_y0) & (ys <= rd_y0 + 0.14) & (xs >= rd_x0) & (xs <= rd_x0 + 0.24)
+        ).float()
+        rd_alpha = 0.92 * rd_mask * (torch.rand(b, 1, 1, 1, device=device) < 0.40).float()
+        rd_color = torch.tensor([0.08, 0.09, 0.11], device=device).view(1, 3, 1, 1)
+
+        out = xf * (1.0 - active * hl_alpha) + hl_color * (active * hl_alpha)
+        out = out * (1.0 - active * pen_alpha) + pen_color * (active * pen_alpha)
+        out = out * (1.0 - active * rd_alpha) + rd_color * (active * rd_alpha)
+        return torch.clamp(out, 0.0, 1.0).to(orig_dtype)
+
     def forward(self, x: torch.Tensor, intensity: float | None = None) -> torch.Tensor:
         scale = self.intensity if intensity is None else float(max(0.0, min(1.0, intensity)))
         if scale <= 0.0:
             return x
 
         out = x
+        if self.enable_annotation:
+            out = self._apply_post_watermark_annotations(out, scale)
         if self.enable_perspective:
             out = self._apply_perspective(out, scale)
         if self.enable_moire:

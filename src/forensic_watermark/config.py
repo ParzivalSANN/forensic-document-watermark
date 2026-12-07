@@ -55,6 +55,8 @@ class DistortionConfig:
     jpeg_max_quality: int = 95
     noise_max_std: float = 0.035
     moire_max_amp: float = 0.06
+    enable_annotation: bool = True
+    annotation_prob: float = 0.45
 
 
 @dataclass

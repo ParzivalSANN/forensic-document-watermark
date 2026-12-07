@@ -12,6 +12,7 @@
     {"id": "models_baselines", "path": "src/forensic_watermark/models/baselines/", "layer": "baselines"},
     {"id": "pipeline", "path": "src/forensic_watermark/pipeline/", "layer": "pipeline"},
     {"id": "forensics_ml", "path": "src/forensic_watermark/forensics/meta_classifier.py", "layer": "forensics"},
+    {"id": "forensics_occ", "path": "src/forensic_watermark/forensics/occlusion_detector.py", "layer": "forensics"},
     {"id": "training", "path": "src/forensic_watermark/training/", "layer": "training"},
     {"id": "server", "path": "src/forensic_watermark/server/", "layer": "server"},
     {"id": "notebooks", "path": "notebooks/", "layer": "experiments"},
@@ -35,6 +36,9 @@
     {"from": "data_synthetic", "to": "forensics_ml"},
     {"from": "pipeline", "to": "server"},
     {"from": "data_synthetic", "to": "server"},
+    {"from": "forensics_occ", "to": "pipeline"},
+    {"from": "forensics_occ", "to": "forensics_ml"},
+    {"from": "forensics_occ", "to": "server"},
     {"from": "training", "to": "notebooks"},
     {"from": "forensics_ml", "to": "notebooks"}
   ],
@@ -44,7 +48,7 @@
     "meta_classifier_scaling": "StandardScaler fit strictly on X_train inside sklearn Pipeline"
   },
   "verified_metrics": {
-    "pytest": "21 passed in 51.12s",
+    "pytest": "24 passed in 64.66s",
     "onnx_cpu_24tiles_encode_ms": 903.32,
     "onnx_cpu_24tiles_decode_ms": 222.67,
     "meta_verifier_dwt_dct_best": {

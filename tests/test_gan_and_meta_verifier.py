@@ -74,7 +74,7 @@ def test_forensic_meta_verifier_7_models_benchmark(tmp_path: Path) -> None:
     tiles = np.full((4, 256, 256, 3), 246, dtype=np.uint8)
     logits = np.random.default_rng(42).normal(size=(4, 96)).astype(np.float32)
     feats = extract_forensic_features(tiles, logits)
-    assert len(feats) == len(FEATURE_NAMES) == 20
+    assert len(feats) == len(FEATURE_NAMES) == 23
     assert all(np.isfinite(v) for v in feats.values())
 
     summary = run_meta_classifier_benchmark(

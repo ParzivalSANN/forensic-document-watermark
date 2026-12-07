@@ -91,5 +91,7 @@ def build_watermark_system(cfg: ProjectConfig) -> WatermarkSystem:
         jpeg_max_quality=dcfg.jpeg_max_quality,
         noise_max_std=dcfg.noise_max_std,
         moire_max_amp=dcfg.moire_max_amp,
+        enable_annotation=dcfg.enable_annotation,
+        annotation_prob=dcfg.annotation_prob,
     )
     return WatermarkSystem(encoder=encoder, distortion=distortion, decoder=decoder)
