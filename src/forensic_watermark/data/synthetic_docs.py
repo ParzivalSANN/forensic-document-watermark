@@ -1,0 +1,441 @@
+"""Synthetic confidential institutional document generator with off-white paper calibration."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import random
+from typing import Sequence
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+import torch
+from torch.utils.data import Dataset
+
+from ..coding.payload import encode_session_payload
+
+_FONT_CANDIDATES = [
+    # Windows fonts (with Turkish glyph support)
+    r"C:\Windows\Fonts\calibri.ttf",
+    r"C:\Windows\Fonts\calibrib.ttf",
+    r"C:\Windows\Fonts\arial.ttf",
+    r"C:\Windows\Fonts\arialbd.ttf",
+    r"C:\Windows\Fonts\times.ttf",
+    r"C:\Windows\Fonts\timesbd.ttf",
+    r"C:\Windows\Fonts\consola.ttf",
+    r"C:\Windows\Fonts\segoeui.ttf",
+    r"C:\Windows\Fonts\tahoma.ttf",
+    r"C:\Windows\Fonts\verdana.ttf",
+    # Linux fonts (Colab / Ubuntu)
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+    "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+]
+
+_INSTITUTIONS = [
+    "ANADOLU SAVUNMA TEKNOLOJİLERİ A.Ş.",
+    "KUZEY FİNANSAL DENETİM KURULU",
+    "MERKEZ AR-GE VE SİBER GÜVENLİK DİREKTÖRLÜĞÜ",
+    "MARMARA ENERJİ YATIRIM HOLDİNG",
+    "ORION ENTERPRISE SECURITY LABS",
+    "DELTA KRİPTOGRAFİ VE SİSTEM MÜHENDİSLİĞİ",
+]
+
+_CLASSIFICATIONS = [
+    "GİZLİ — HİZMETE ÖZEL",
+    "KURUM İÇİ — DAĞITIM YASAKTIR",
+    "CONFIDENTIAL — INTERNAL ONLY",
+    "TİCARİ SIR — YETKİSİZ PAYLAŞILAMAZ",
+]
+
+_TOPICS = [
+    "2026 Q4 Bütçe Revizyonu ve Tedarik Sözleşmesi",
+    "Ağ Segmentasyonu ve Sıfır Güven Mimari Geçiş Planı",
+    "Yeni Nesil Sensör Kalibrasyon Parametreleri",
+    "Kurumsal Veri Sızıntısı Önleme (DLP) Denetim Raporu",
+    "Stratejik Ortaklık ve Lisans Değerleme Özeti",
+    "Olay Müdahale ve Adli Delil Muhafaza Prosedürü",
+]
+
+_PARAGRAPHS = [
+    (
+        "Bu doküman yalnızca yetkili proje personeli ve denetim birimi tarafından görüntülenmek üzere "
+        "hazırlanmıştır. Belge içeriğinin ekran görüntüsü alınması, fiziksel olarak çoğaltılması veya "
+        "üçüncü taraflarla paylaşılması kurum içi bilgi güvenliği politikası uyarınca yasaktır."
+    ),
+    (
+        "Üçüncü çeyrek saha testlerinde elde edilen gecikme, doğruluk ve bant genişliği ölçümleri "
+        "Ek-B tablosunda özetlenmiştir. Kritik altyapı düğümlerinde yedeklilik oranı %99,95 hedefine "
+        "ulaşmış olup kimlik doğrulama geçitlerinde donanım tabanlı anahtar rotasyonu devreye alınmıştır."
+    ),
+    (
+        "Risk değerlendirme komitesi, tedarikçi erişimlerinin oturum bazlı izlenmesini ve her belge "
+        "görüntüleme işleminin zaman damgalı erişim günlüğüne kaydedilmesini zorunlu kılmıştır. "
+        "Anormal erişim örüntüleri SIEM korelasyon motoruna anlık olarak iletilmektedir."
+    ),
+    (
+        "All cryptographic key material and incident response playbooks referenced herein are subject "
+        "to mandatory quarterly review. Access sessions are logged with unique session identifiers "
+        "and strict retention controls in accordance with corporate governance standards."
+    ),
+]
+
+_TABLE_ROWS = [
+    ("MOD-101", "Çekirdek Ağ Geçidi", "142.500 TL", "Onaylandı"),
+    ("MOD-204", "Adli Günlük Sunucusu", "89.200 TL", "İncelemede"),
+    ("MOD-309", "Donanım Güvenlik Modülü", "215.000 TL", "Kritik"),
+    ("MOD-412", "Uç Nokta İzleme Ajanı", "64.800 TL", "Aktif"),
+    ("MOD-518", "Yedekleme Kasası", "118.400 TL", "Planlandı"),
+]
+
+
+def discover_fonts() -> list[str]:
+    """Return existing TrueType font paths on the current OS."""
+    return [p for p in _FONT_CANDIDATES if Path(p).is_file()]
+
+
+def _load_font(font_path: str | None, size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    if font_path:
+        try:
+            return ImageFont.truetype(font_path, size=size)
+        except OSError:
+            pass
+    return ImageFont.load_default()
+
+
+class SyntheticDocumentGenerator:
+    """Generates realistic off-white institutional document pages and 256x256 blocks."""
+
+    def __init__(self, off_white_min: int = 242, off_white_max: int = 250) -> None:
+        self.off_white_min = off_white_min
+        self.off_white_max = off_white_max
+        self.fonts = discover_fonts()
+
+    def _wrap_text(
+        self,
+        draw: ImageDraw.ImageDraw,
+        text: str,
+        font: ImageFont.ImageFont,
+        max_width: int,
+    ) -> list[str]:
+        words = text.split()
+        lines: list[str] = []
+        current: list[str] = []
+        for word in words:
+            candidate = " ".join([*current, word])
+            bbox = draw.textbbox((0, 0), candidate, font=font)
+            if (bbox[2] - bbox[0]) <= max_width or not current:
+                current.append(word)
+            else:
+                lines.append(" ".join(current))
+                current = [word]
+        if current:
+            lines.append(" ".join(current))
+        return lines
+
+    def generate_page(
+        self,
+        seed: int = 0,
+        width: int = 1024,
+        height: int = 1536,
+        title: str | None = None,
+        classification: str | None = None,
+        institution: str | None = None,
+        body_paragraphs: Sequence[str] | None = None,
+        doc_code: str | None = None,
+    ) -> Image.Image:
+        """Render a synthetic institutional document page with off-white calibration."""
+        rng = random.Random(seed)
+        bg_val = rng.randint(self.off_white_min, self.off_white_max)
+        # Subtle warm/cool paper variation within off-white range
+        bg_color = (
+            max(self.off_white_min, min(self.off_white_max, bg_val + rng.randint(-1, 1))),
+            max(self.off_white_min, min(self.off_white_max, bg_val)),
+            max(self.off_white_min, min(self.off_white_max, bg_val + rng.randint(-2, 1))),
+        )
+        img = Image.new("RGB", (width, height), bg_color)
+        draw = ImageDraw.Draw(img)
+
+        font_path = rng.choice(self.fonts) if self.fonts else None
+        font_title = _load_font(font_path, 30)
+        font_sub = _load_font(font_path, 22)
+        font_body = _load_font(font_path, 20)
+        font_small = _load_font(font_path, 16)
+
+        ink = (rng.randint(15, 32), rng.randint(18, 36), rng.randint(24, 42))
+        muted = (90, 98, 112)
+        accent = rng.choice([(165, 28, 36), (26, 68, 128), (30, 100, 72)])
+        rule_color = (180, 186, 196)
+
+        margin_x = rng.randint(64, 96)
+        usable_w = width - 2 * margin_x
+        y = 56
+
+        cls_text = classification or rng.choice(_CLASSIFICATIONS)
+        inst_text = institution or rng.choice(_INSTITUTIONS)
+        topic_text = title or rng.choice(_TOPICS)
+        code_text = doc_code or f"DOC-{rng.randint(1000, 9999)}-TR"
+
+        # Classification banner
+        draw.rectangle([margin_x, y, width - margin_x, y + 36], outline=accent, width=2)
+        draw.text((margin_x + 14, y + 7), cls_text, fill=accent, font=font_small)
+        draw.text((width - margin_x - 165, y + 7), code_text, fill=muted, font=font_small)
+        y += 58
+
+        # Institution & Title
+        draw.text((margin_x, y), inst_text, fill=muted, font=font_small)
+        y += 28
+        for line in self._wrap_text(draw, topic_text, font_title, usable_w):
+            draw.text((margin_x, y), line, fill=ink, font=font_title)
+            y += 38
+        y += 6
+        draw.line([margin_x, y, width - margin_x, y], fill=rule_color, width=2)
+        y += 24
+
+        # Metadata strip
+        meta_line = (
+            f"Tarih: {rng.randint(1, 28):02d}.{rng.randint(1, 12):02d}.2026   |   "
+            f"Birim: Bilgi Güvenliği   |   Sürüm: v{rng.randint(1, 4)}.{rng.randint(0, 9)}"
+        )
+        draw.text((margin_x, y), meta_line, fill=muted, font=font_small)
+        y += 38
+
+        # Paragraphs & sections
+        paras = list(body_paragraphs) if body_paragraphs else rng.sample(_PARAGRAPHS, k=len(_PARAGRAPHS))
+        layout_style = rng.choice(["report", "memo", "table_heavy"])
+
+        for idx, p_text in enumerate(paras):
+            if y > height - 280:
+                break
+            if idx == 0 or layout_style != "memo":
+                draw.text((margin_x, y), f"{idx + 1}. Bölüm — Teknik Değerlendirme", fill=ink, font=font_sub)
+                y += 32
+            for line in self._wrap_text(draw, p_text, font_body, usable_w):
+                if y > height - 150:
+                    break
+                draw.text((margin_x, y), line, fill=ink, font=font_body)
+                y += 29
+            y += 18
+
+            # Insert bullet list after first paragraph
+            if idx == 0 and y < height - 420:
+                bullets = [
+                    "• Oturum kimliği her görüntüleme oturumunda sunucu tarafından benzersiz atanır.",
+                    "• Sayfa bütünlüğü ve erişim günlükleri SHA-256 özetleri ile doğrulanır.",
+                    "• Şüpheli ekran fotoğrafları 4-köşe perspektif düzeltmesiyle analiz edilir.",
+                ]
+                for b in bullets:
+                    for bline in self._wrap_text(draw, b, font_body, usable_w - 24):
+                        draw.text((margin_x + 18, y), bline, fill=ink, font=font_body)
+                        y += 28
+                y += 16
+
+            # Insert structured table after second paragraph
+            if idx == 1 and y < height - 340:
+                col_w = [130, 320, 170, usable_w - 620]
+                headers = ["Kod", "Bileşen / Kalem", "Tahmini Tutar", "Durum"]
+                row_h = 34
+                x_cur = margin_x
+                draw.rectangle([margin_x, y, width - margin_x, y + row_h], fill=(228, 232, 238), outline=rule_color)
+                for h_txt, cw in zip(headers, col_w):
+                    draw.text((x_cur + 8, y + 7), h_txt, fill=ink, font=font_small)
+                    x_cur += cw
+                y += row_h
+                rows = rng.sample(_TABLE_ROWS, k=min(4, len(_TABLE_ROWS)))
+                for r_idx, row in enumerate(rows):
+                    if y + row_h > height - 140:
+                        break
+                    fill_c = bg_color if r_idx % 2 == 0 else (bg_color[0] - 5, bg_color[1] - 5, bg_color[2] - 4)
+                    draw.rectangle([margin_x, y, width - margin_x, y + row_h], fill=fill_c, outline=rule_color)
+                    x_cur = margin_x
+                    for cell, cw in zip(row, col_w):
+                        draw.text((x_cur + 8, y + 7), cell, fill=ink, font=font_small)
+                        x_cur += cw
+                    y += row_h
+                y += 24
+
+        # Footer & signature block
+        footer_y = height - 96
+        draw.line([margin_x, footer_y, width - margin_x, footer_y], fill=rule_color, width=1)
+        draw.text(
+            (margin_x, footer_y + 16),
+            f"{cls_text} | Kurmaca Test Belgesi — Adli Filigran Prototipi",
+            fill=muted,
+            font=font_small,
+        )
+        draw.text((width - margin_x - 110, footer_y + 16), "Sayfa 1 / 1", fill=muted, font=font_small)
+        return img
+
+    def extract_blocks(
+        self,
+        page_img: Image.Image,
+        tile_size: int = 256,
+        max_blocks: int = 16,
+        rng: random.Random | None = None,
+    ) -> list[Image.Image]:
+        """Extract 256x256 blocks prioritizing text/edge diversity plus flat margin tiles."""
+        if rng is None:
+            rng = random.Random(0)
+        w, h = page_img.size
+        if w < tile_size or h < tile_size:
+            resized = page_img.resize((max(w, tile_size), max(h, tile_size)), Image.Resampling.BICUBIC)
+            return [resized.crop((0, 0, tile_size, tile_size))]
+
+        arr = np.asarray(page_img, dtype=np.float32)
+        candidates: list[tuple[float, int, int]] = []
+        step = tile_size // 2
+        for top in range(0, h - tile_size + 1, step):
+            for left in range(0, w - tile_size + 1, step):
+                patch = arr[top : top + tile_size, left : left + tile_size]
+                # Measure text/ink density via local std and dark-pixel ratio
+                std = float(patch.std())
+                candidates.append((std, left, top))
+
+        candidates.sort(key=lambda x: x[0], reverse=True)
+        n_text = max(1, int(max_blocks * 0.8))
+        n_flat = max(0, max_blocks - n_text)
+
+        top_pool = candidates[: max(n_text * 2, len(candidates) // 2)]
+        low_pool = candidates[max(1, len(candidates) // 2) :]
+
+        chosen: list[tuple[float, int, int]] = []
+        if top_pool:
+            chosen.extend(rng.sample(top_pool, k=min(n_text, len(top_pool))))
+        if n_flat > 0 and low_pool:
+            chosen.extend(rng.sample(low_pool, k=min(n_flat, len(low_pool))))
+
+        while len(chosen) < min(max_blocks, len(candidates)):
+            c = rng.choice(candidates)
+            if c not in chosen:
+                chosen.append(c)
+
+        return [page_img.crop((left, top, left + tile_size, top + tile_size)) for _, left, top in chosen[:max_blocks]]
+
+    def generate_dataset_to_disk(
+        self,
+        output_dir: str | Path,
+        num_pages: int = 100,
+        blocks_per_page: int = 16,
+        split: tuple[float, float, float] = (0.8, 0.1, 0.1),
+        tile_size: int = 256,
+        seed: int = 42,
+    ) -> dict[str, int]:
+        """Generate synthetic pages, split at PAGE level, then save 256x256 blocks."""
+        out = Path(output_dir)
+        rng = random.Random(seed)
+        page_indices = list(range(num_pages))
+        rng.shuffle(page_indices)
+
+        n_train = max(1, int(num_pages * split[0]))
+        n_val = max(1, int(num_pages * split[1])) if num_pages >= 3 else 0
+        split_map = {
+            "train": page_indices[:n_train],
+            "val": page_indices[n_train : n_train + n_val],
+            "test": page_indices[n_train + n_val :],
+        }
+        if not split_map["test"] and num_pages >= 3:
+            split_map["test"] = [split_map["val"].pop()]
+
+        counts: dict[str, int] = {}
+        for split_name, indices in split_map.items():
+            split_dir = out / split_name
+            split_dir.mkdir(parents=True, exist_ok=True)
+            block_counter = 0
+            for p_idx in indices:
+                page = self.generate_page(seed=seed * 10007 + p_idx)
+                blocks = self.extract_blocks(
+                    page,
+                    tile_size=tile_size,
+                    max_blocks=blocks_per_page,
+                    rng=random.Random(seed * 31337 + p_idx),
+                )
+                for b_idx, blk in enumerate(blocks):
+                    blk.save(split_dir / f"page_{p_idx:05d}_blk_{b_idx:02d}.png")
+                    block_counter += 1
+            counts[split_name] = block_counter
+
+        meta = {
+            "seed": seed,
+            "num_pages": num_pages,
+            "blocks_per_page": blocks_per_page,
+            "tile_size": tile_size,
+            "off_white_range": [self.off_white_min, self.off_white_max],
+            "split_block_counts": counts,
+        }
+        with open(out / "metadata.json", "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2)
+        return counts
+
+
+class SyntheticDocBlockDataset(Dataset):
+    """PyTorch Dataset yielding (image_tensor [3,H,W], codeword_96 [96], session_id)."""
+
+    def __init__(
+        self,
+        root_dir: str | Path | None = None,
+        split: str = "train",
+        on_the_fly: bool = False,
+        length: int = 512,
+        tile_size: int = 256,
+        off_white_min: int = 242,
+        off_white_max: int = 250,
+        seed: int = 42,
+        use_ecc: bool = True,
+    ) -> None:
+        self.split = split
+        self.on_the_fly = on_the_fly
+        self.length = length
+        self.tile_size = tile_size
+        self.seed = seed
+        self.use_ecc = use_ecc
+        self.generator = SyntheticDocumentGenerator(off_white_min=off_white_min, off_white_max=off_white_max)
+        self.files: list[Path] = []
+
+        if not on_the_fly:
+            if root_dir is None:
+                raise ValueError("root_dir must be provided when on_the_fly=False")
+            split_dir = Path(root_dir) / split
+            self.files = sorted(split_dir.glob("*.png"))
+            if not self.files:
+                raise FileNotFoundError(f"No PNG blocks found in {split_dir}")
+
+    def __len__(self) -> int:
+        return self.length if self.on_the_fly else len(self.files)
+
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor, int]:
+        if self.on_the_fly:
+            split_offset = {"train": 0, "val": 100_000, "test": 200_000}.get(self.split, 300_000)
+            page_seed = self.seed + split_offset + (idx // 8)
+            page = self.generator.generate_page(seed=page_seed)
+            blocks = self.generator.extract_blocks(
+                page,
+                tile_size=self.tile_size,
+                max_blocks=8,
+                rng=random.Random(page_seed * 97),
+            )
+            img = blocks[idx % len(blocks)]
+        else:
+            img = Image.open(self.files[idx]).convert("RGB")
+            if img.size != (self.tile_size, self.tile_size):
+                img = img.resize((self.tile_size, self.tile_size), Image.Resampling.BICUBIC)
+
+        arr = np.asarray(img, dtype=np.float32) / 255.0
+        img_tensor = torch.from_numpy(arr).permute(2, 0, 1).contiguous()
+
+        if self.split == "train":
+            session_id = random.randint(1, (1 << 24) - 1)
+        else:
+            rng = random.Random(self.seed * 7919 + idx)
+            session_id = rng.randint(1, (1 << 24) - 1)
+
+        if self.use_ecc:
+            codeword = encode_session_payload(session_id)
+        else:
+            rng_raw = np.random.default_rng(session_id)
+            codeword = rng_raw.integers(0, 2, size=96, dtype=np.uint8)
+
+        msg_tensor = torch.from_numpy(codeword.astype(np.float32))
+        return img_tensor, msg_tensor, session_id

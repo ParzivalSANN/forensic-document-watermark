@@ -1,0 +1,56 @@
+presets:
+  full:
+    arch: "doc_residual"
+    enable_moire: true
+    use_perceptual: true
+    bg_mask: 2.0
+    use_ecc: true
+    use_tiling: true
+
+  no_moire:
+    arch: "doc_residual"
+    enable_moire: false
+    use_perceptual: true
+    bg_mask: 2.0
+    use_ecc: true
+    use_tiling: true
+
+  no_lpips:
+    arch: "doc_residual"
+    enable_moire: true
+    use_perceptual: false
+    bg_mask: 2.0
+    use_ecc: true
+    use_tiling: true
+
+  no_bg_mask:
+    arch: "doc_residual"
+    enable_moire: true
+    use_perceptual: true
+    bg_mask: 0.0
+    use_ecc: true
+    use_tiling: true
+
+  no_ecc:
+    arch: "doc_residual"
+    enable_moire: true
+    use_perceptual: true
+    bg_mask: 2.0
+    use_ecc: false
+    use_tiling: true
+
+  no_tiling:
+    arch: "doc_residual"
+    enable_moire: true
+    use_perceptual: true
+    bg_mask: 2.0
+    use_ecc: true
+    use_tiling: false
+
+  hidden_baseline:
+    arch: "hidden"
+    enable_moire: true
+    use_perceptual: false
+    bg_mask: 0.0
+    use_ecc: true
+    use_tiling: true
