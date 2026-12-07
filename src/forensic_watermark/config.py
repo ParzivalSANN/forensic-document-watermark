@@ -57,6 +57,10 @@ class DistortionConfig:
     moire_max_amp: float = 0.06
     enable_annotation: bool = True
     annotation_prob: float = 0.45
+    enable_resample: bool = True
+    resample_min_scale: float = 0.65
+    enable_glare: bool = True
+    glare_prob: float = 0.45
 
 
 @dataclass

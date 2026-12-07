@@ -69,6 +69,7 @@ def create_app(
         corners_json: str | None = Form(None),
         engine: str = Form("auto"),
         enable_phase_search: bool = Form(True),
+        enable_deep_scan: bool = Form(True),
     ) -> dict[str, Any]:
         raw = await file.read()
         if not raw:
@@ -90,6 +91,7 @@ def create_app(
                 corners=corners,
                 engine_name=engine,
                 enable_phase_search=enable_phase_search,
+                enable_deep_scan=enable_deep_scan,
             )
         except FileNotFoundError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -111,7 +113,10 @@ def create_app(
             return JSONResponse(rec)
 
         matched = rec.get("matched_log_snapshot") or {}
-        doc_cond = (rec.get("analysis_params") or {}).get("document_condition", "—")
+        ap = rec.get("analysis_params") or {}
+        doc_cond = ap.get("document_condition", "—")
+        scan_pass = ap.get("scan_pass_used", "—")
+        cap_grade = ap.get("capture_quality_grade", "—")
         html_body = f"""<!doctype html>
 <html lang="tr">
 <head>
@@ -137,6 +142,7 @@ def create_app(
     <tr><th>Delil SHA-256 Özeti</th><td><code>{html.escape(rec['evidence_sha256'])}</code></td></tr>
     <tr><th>Karar (Verdict)</th><td><strong>{html.escape(rec['verdict'])}</strong></td></tr>
     <tr><th>Belge Müdahale Sınıfı</th><td>{html.escape(str(doc_cond))}</td></tr>
+    <tr><th>Tarama Geçişi / Çekim Kalitesi</th><td>{html.escape(str(scan_pass))} | {html.escape(str(cap_grade))}</td></tr>
     <tr><th>Kurtarılan Oturum Kimliği</th><td>{rec['recovered_session_id']}</td></tr>
     <tr><th>CRC-16 / BCH Durumu</th><td>CRC Geçerli: {rec['crc_valid']} | BCH Düzeltilen Bit: {rec['bch_errors_corrected']}</td></tr>
     <tr><th>Döşeme Uzlaşısı</th><td>{rec['tiles_valid_consensus']} / {rec['tiles_total']} blok</td></tr>

@@ -93,5 +93,9 @@ def build_watermark_system(cfg: ProjectConfig) -> WatermarkSystem:
         moire_max_amp=dcfg.moire_max_amp,
         enable_annotation=dcfg.enable_annotation,
         annotation_prob=dcfg.annotation_prob,
+        enable_resample=dcfg.enable_resample,
+        resample_min_scale=dcfg.resample_min_scale,
+        enable_glare=dcfg.enable_glare,
+        glare_prob=dcfg.glare_prob,
     )
     return WatermarkSystem(encoder=encoder, distortion=distortion, decoder=decoder)

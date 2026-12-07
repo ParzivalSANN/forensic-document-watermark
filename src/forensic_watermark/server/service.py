@@ -18,7 +18,8 @@ from ..data.synthetic_docs import SyntheticDocumentGenerator
 from ..forensics.occlusion_detector import apply_exam_annotations, detect_document_modifications
 from ..pipeline.onnx_runtime import DWTDCTEngine, ONNXWatermarkEngine
 from ..pipeline.perspective import rectify_document, suggest_document_corners
-from ..pipeline.tiling import decode_tiled_page, embed_tiled_page
+from ..pipeline.scanner import adaptive_deep_scan
+from ..pipeline.tiling import embed_tiled_page
 from .database import ForensicDatabase
 
 DEMO_DOCUMENTS = [
@@ -219,6 +220,7 @@ class ForensicWatermarkService:
         corners: list[list[float]] | None = None,
         engine_name: str = "auto",
         enable_phase_search: bool = True,
+        enable_deep_scan: bool = True,
     ) -> dict[str, Any]:
         # Compute raw-byte SHA-256 BEFORE any decoding or transformation
         evidence_sha256 = hashlib.sha256(image_bytes).hexdigest()
@@ -230,10 +232,11 @@ class ForensicWatermarkService:
 
         rectified = rectify_document(rgb, corners, output_size=(1024, 1536))
         engine = self.resolve_engine(engine_name)
-        decode_res = decode_tiled_page(
+        decode_res, scan_pass_used, capture_quality = adaptive_deep_scan(
             rectified_rgb=rectified,
             block_decoder_fn=engine.decode_tiles,
             enable_phase_search=enable_phase_search,
+            enable_deep_scan=enable_deep_scan,
         )
         mod_report = detect_document_modifications(
             rectified_rgb=rectified,
@@ -255,6 +258,9 @@ class ForensicWatermarkService:
             "rectified_size": [1024, 1536],
             "tile_size": 256,
             "enable_phase_search": bool(enable_phase_search),
+            "enable_deep_scan": bool(enable_deep_scan),
+            "scan_pass_used": scan_pass_used,
+            "capture_quality_grade": capture_quality.overall_scan_grade,
             "document_condition": mod_report.document_condition,
             "modification_counts": mod_report.counts,
         }
@@ -284,6 +290,8 @@ class ForensicWatermarkService:
         return {
             "custody": custody_record,
             "decode_result": decode_res.to_dict(),
+            "scan_pass_used": scan_pass_used,
+            "capture_quality": capture_quality.to_dict(),
             "modification_report": mod_report.to_dict(),
             "matched_access_log": matched_log,
             "rectified_image_b64": _rgb_to_png_base64(rectified),

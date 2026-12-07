@@ -139,6 +139,10 @@ class ScreenCameraDistortionLayer(nn.Module):
         moire_max_amp: float = 0.06,
         enable_annotation: bool = True,
         annotation_prob: float = 0.45,
+        enable_resample: bool = True,
+        resample_min_scale: float = 0.65,
+        enable_glare: bool = True,
+        glare_prob: float = 0.45,
     ) -> None:
         super().__init__()
         self.enable_perspective = enable_perspective
@@ -150,6 +154,10 @@ class ScreenCameraDistortionLayer(nn.Module):
         self.simple_moire = simple_moire
         self.enable_annotation = enable_annotation
         self.annotation_prob = annotation_prob
+        self.enable_resample = enable_resample
+        self.resample_min_scale = resample_min_scale
+        self.enable_glare = enable_glare
+        self.glare_prob = glare_prob
 
         self.perspective_max_jitter = perspective_max_jitter
         self.blur_max_sigma = blur_max_sigma
@@ -267,9 +275,11 @@ class ScreenCameraDistortionLayer(nn.Module):
         brightness = (torch.rand(b, 1, 1, 1, device=device) * 2.0 - 1.0) * (0.10 * scale)
         xf = (xf - 0.5) * contrast + 0.5 + brightness
 
-        # Slight RGB white-balance shift
+        # Slight RGB white-balance shift + Night Light / True Tone warm-cool temperature tint
         rgb_gain = 1.0 + (torch.rand(b, 3, 1, 1, device=device) * 2.0 - 1.0) * (0.06 * scale)
-        xf = xf * rgb_gain
+        temp_shift = (torch.rand(b, 1, 1, 1, device=device) * 2.0 - 1.0) * (0.10 * scale)
+        temp_vec = torch.cat([1.0 + temp_shift, torch.ones_like(temp_shift), 1.0 - temp_shift], dim=1)
+        xf = xf * rgb_gain * temp_vec
 
         # Gamma correction (clamp base >= 1e-4 for stable gradients)
         gamma = 1.0 + (torch.rand(b, 1, 1, 1, device=device) * 2.0 - 1.0) * (0.18 * scale)
@@ -382,6 +392,49 @@ class ScreenCameraDistortionLayer(nn.Module):
         out = out * (1.0 - active * rd_alpha) + rd_color * (active * rd_alpha)
         return torch.clamp(out, 0.0, 1.0).to(orig_dtype)
 
+    def _apply_glare_and_shadow(self, x: torch.Tensor, scale: float) -> torch.Tensor:
+        """Simulate monitor specular lamp reflection (glare hotspot) and ambient shadow falloff."""
+        if scale <= 1e-4 or self.glare_prob <= 0.0:
+            return x
+        orig_dtype = x.dtype
+        xf = x.float()
+        b, _, h, w = xf.shape
+        device = xf.device
+
+        active = (torch.rand(b, 1, 1, 1, device=device) < (self.glare_prob * scale)).float()
+        ys = torch.linspace(0.0, 1.0, h, device=device, dtype=torch.float32).view(1, 1, h, 1)
+        xs = torch.linspace(0.0, 1.0, w, device=device, dtype=torch.float32).view(1, 1, 1, w)
+
+        cx = torch.rand(b, 1, 1, 1, device=device)
+        cy = torch.rand(b, 1, 1, 1, device=device)
+        sigma = 0.14 + 0.16 * torch.rand(b, 1, 1, 1, device=device)
+        dist_sq = (xs - cx) ** 2 + (ys - cy) ** 2
+        blob = torch.exp(-dist_sq / (2.0 * sigma ** 2))
+
+        is_glare = (torch.rand(b, 1, 1, 1, device=device) < 0.7).float()
+        glare_amp = (0.18 + 0.28 * torch.rand(b, 1, 1, 1, device=device)) * scale
+        shadow_amp = (0.12 + 0.18 * torch.rand(b, 1, 1, 1, device=device)) * scale
+
+        out = xf + active * is_glare * glare_amp * blob - active * (1.0 - is_glare) * shadow_amp * blob
+        return torch.clamp(out, 0.0, 1.0).to(orig_dtype)
+
+    def _apply_resampling(self, x: torch.Tensor, scale: float) -> torch.Tensor:
+        """Simulate messaging-app (WhatsApp/Telegram) downscale->upscale resolution loss."""
+        if scale <= 1e-4:
+            return x
+        orig_dtype = x.dtype
+        xf = x.float()
+        _, _, h, w = xf.shape
+        min_s = max(0.35, min(1.0, 1.0 - (1.0 - self.resample_min_scale) * scale))
+        factor = float(min_s + torch.rand((), device=xf.device).item() * (1.0 - min_s))
+        if factor >= 0.995:
+            return x
+        dh = max(32, int(round(h * factor)))
+        dw = max(32, int(round(w * factor)))
+        down = F.interpolate(xf, size=(dh, dw), mode="bilinear", align_corners=False)
+        up = F.interpolate(down, size=(h, w), mode="bilinear", align_corners=False)
+        return torch.clamp(up, 0.0, 1.0).to(orig_dtype)
+
     def forward(self, x: torch.Tensor, intensity: float | None = None) -> torch.Tensor:
         scale = self.intensity if intensity is None else float(max(0.0, min(1.0, intensity)))
         if scale <= 0.0:
@@ -394,12 +447,16 @@ class ScreenCameraDistortionLayer(nn.Module):
             out = self._apply_perspective(out, scale)
         if self.enable_moire:
             out = self._apply_moire(out, scale)
+        if self.enable_glare:
+            out = self._apply_glare_and_shadow(out, scale)
         if self.enable_color:
             out = self._apply_color_illumination(out, scale)
         if self.enable_blur:
             out = self._apply_blur(out, scale)
         if self.enable_noise:
             out = self._apply_noise(out, scale)
+        if self.enable_resample:
+            out = self._apply_resampling(out, scale)
         if self.enable_jpeg:
             b = out.shape[0]
             q_low = max(float(self.jpeg_min_quality), float(self.jpeg_max_quality) - (self.jpeg_max_quality - self.jpeg_min_quality) * scale)

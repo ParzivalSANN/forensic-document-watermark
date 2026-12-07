@@ -270,6 +270,7 @@ qs("btnRunForensic").addEventListener("click", async () => {
     fd.append("corners_json", JSON.stringify(state.corners));
     fd.append("engine", qs("analyzeEngineSelect").value);
     fd.append("enable_phase_search", qs("phaseSearchChk").checked ? "true" : "false");
+    fd.append("enable_deep_scan", qs("deepScanChk").checked ? "true" : "false");
 
     const res = await fetch("/api/analyze/forensic", { method: "POST", body: fd });
     const data = await res.json();
@@ -330,6 +331,16 @@ function renderForensicResults(data) {
     modBox.innerHTML = `<strong>Belge Müdahale Sınıflandırması:</strong> <span class="badge">${mod.document_condition}</span><br/>Kalem/İşaret: <b>${cnt.colored_annotation || 0}</b> | Fosforlu: <b>${cnt.highlighter_mark || 0}</b> | Karalama/Sansür: <b>${cnt.redaction_occlusion || 0}</b> | Hasarlı Blok: <b>${cnt.watermark_damaged_tile || 0}</b>`;
   } else {
     modBox.style.display = "none";
+  }
+
+  const qual = data.capture_quality;
+  const qualBox = qs("resQualitySummary");
+  if (qual) {
+    qualBox.style.display = "block";
+    const warnText = (qual.warnings && qual.warnings.length > 0) ? `<br/>Uyarılar: <i>${qual.warnings.join(" · ")}</i>` : "";
+    qualBox.innerHTML = `<strong>Çekim Kalitesi &amp; Tarama Geçişi:</strong> <span class="badge">${qual.overall_scan_grade}</span> | Geçiş: <code>${data.scan_pass_used || "primary_raw"}</code><br/>Netlik: <b>${qual.sharpness_score}</b> | Parlama: <b>${(qual.glare_ratio * 100).toFixed(1)}%</b> | Renk Sapması: <b>${qual.color_cast_delta}</b>${warnText}`;
+  } else {
+    qualBox.style.display = "none";
   }
 
   // Draw rectified image + primary-grid tile consensus overlay + detected modification bounding boxes
