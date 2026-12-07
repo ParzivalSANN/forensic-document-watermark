@@ -286,7 +286,8 @@ def run_training(
             f"[Epoch {epoch + 1}/{cfg.training.epochs}] int={intensity:.2f} "
             f"train_acc={row['train_bit_acc']:.4f} val_acc={row['val_bit_acc']:.4f} "
             f"word_rec={row['val_word_recovery']:.4f} psnr={row['val_psnr']:.2f}dB "
-            f"ssim={row['val_ssim']:.4f} ({elapsed_s:.1f}s)"
+            f"ssim={row['val_ssim']:.4f} ({elapsed_s:.1f}s)",
+            flush=True,
         )
 
     summary = {
