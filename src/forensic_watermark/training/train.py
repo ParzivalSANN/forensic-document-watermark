@@ -127,8 +127,26 @@ def run_training(
         val_ds = SyntheticDocBlockDataset(root_dir=data_dir, split="val", tile_size=cfg.tile_size, seed=cfg.seed, use_ecc=cfg.use_ecc)
 
     num_workers = cfg.training.num_workers if (not on_the_fly and device.type == "cuda") else 0
-    train_loader = DataLoader(train_ds, batch_size=cfg.training.batch_size, shuffle=True, num_workers=num_workers, drop_last=False)
-    val_loader = DataLoader(val_ds, batch_size=cfg.training.batch_size, shuffle=False, num_workers=num_workers, drop_last=False)
+    pin_mem = device.type == "cuda"
+    persist = num_workers > 0
+    train_loader = DataLoader(
+        train_ds,
+        batch_size=cfg.training.batch_size,
+        shuffle=True,
+        num_workers=num_workers,
+        pin_memory=pin_mem,
+        persistent_workers=persist,
+        drop_last=False,
+    )
+    val_loader = DataLoader(
+        val_ds,
+        batch_size=cfg.training.batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        pin_memory=pin_mem,
+        persistent_workers=persist,
+        drop_last=False,
+    )
 
     system = build_watermark_system(cfg).to(device)
     criterion = WatermarkLoss(
@@ -178,6 +196,14 @@ def run_training(
     csv_path = out_dir / "metrics.csv"
     write_header = not csv_path.exists() or start_epoch == 0
 
+    print(
+        f"[Train Start] device={device} amp={use_amp} arch={cfg.arch} "
+        f"gan={cfg.gan.use_gan} train_samples={len(train_ds)} ({len(train_loader)} batches) "
+        f"val_samples={len(val_ds)} out={out_dir}",
+        flush=True,
+    )
+    log_every = max(1, len(train_loader) // 4)
+
     for epoch in range(start_epoch, cfg.training.epochs):
         t0 = time.perf_counter()
         intensity = compute_curriculum_intensity(
@@ -195,9 +221,9 @@ def run_training(
         train_d_losses: list[float] = []
         train_g_adv_losses: list[float] = []
 
-        for images, msgs, _ in train_loader:
-            images = images.to(device)
-            msgs = msgs.to(device)
+        for step_idx, (images, msgs, _) in enumerate(train_loader, start=1):
+            images = images.to(device, non_blocking=pin_mem)
+            msgs = msgs.to(device, non_blocking=pin_mem)
 
             # 1. Optional SRM-PatchGAN discriminator step
             if gan_active and disc is not None and disc_opt is not None:
@@ -234,6 +260,12 @@ def run_training(
 
             train_losses.append(float(loss.detach().item()))
             train_accs.append(compute_bit_accuracy(logits, msgs))
+            if len(train_loader) >= 20 and (step_idx % log_every == 0):
+                print(
+                    f"  [Epoch {epoch + 1}/{cfg.training.epochs} | Batch {step_idx}/{len(train_loader)}] "
+                    f"loss={train_losses[-1]:.4f} acc={train_accs[-1]:.4f} ({time.perf_counter() - t0:.1f}s)",
+                    flush=True,
+                )
 
         scheduler.step()
         val_metrics = _evaluate_val(system, criterion, val_loader, device, intensity, cfg.use_ecc)
