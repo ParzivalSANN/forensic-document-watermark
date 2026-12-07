@@ -35,61 +35,139 @@ _FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
 ]
 
-_INSTITUTIONS = [
-    "ANADOLU SAVUNMA TEKNOLOJİLERİ A.Ş.",
-    "KUZEY FİNANSAL DENETİM KURULU",
-    "MERKEZ AR-GE VE SİBER GÜVENLİK DİREKTÖRLÜĞÜ",
-    "MARMARA ENERJİ YATIRIM HOLDİNG",
-    "ORION ENTERPRISE SECURITY LABS",
-    "DELTA KRİPTOGRAFİ VE SİSTEM MÜHENDİSLİĞİ",
-]
+_SPLIT_POOLS: dict[str, dict[str, list]] = {
+    "train": {
+        "institutions": [
+            "ANADOLU SAVUNMA TEKNOLOJİLERİ A.Ş.",
+            "KUZEY FİNANSAL DENETİM KURULU",
+            "MERKEZ AR-GE VE SİBER GÜVENLİK DİREKTÖRLÜĞÜ",
+            "MARMARA ENERJİ YATIRIM HOLDİNG",
+        ],
+        "classifications": [
+            "GİZLİ — HİZMETE ÖZEL",
+            "KURUM İÇİ — DAĞITIM YASAKTIR",
+            "CONFIDENTIAL — INTERNAL ONLY",
+        ],
+        "topics": [
+            "2026 Q4 Bütçe Revizyonu ve Tedarik Sözleşmesi",
+            "Ağ Segmentasyonu ve Sıfır Güven Mimari Geçiş Planı",
+            "Yeni Nesil Sensör Kalibrasyon Parametreleri",
+            "Kurumsal Veri Sızıntısı Önleme (DLP) Denetim Raporu",
+        ],
+        "paragraphs": [
+            (
+                "Bu doküman yalnızca yetkili proje personeli ve denetim birimi tarafından görüntülenmek üzere "
+                "hazırlanmıştır. Belge içeriğinin ekran görüntüsü alınması, fiziksel olarak çoğaltılması veya "
+                "üçüncü taraflarla paylaşılması kurum içi bilgi güvenliği politikası uyarınca yasaktır."
+            ),
+            (
+                "Üçüncü çeyrek saha testlerinde elde edilen gecikme, doğruluk ve bant genişliği ölçümleri "
+                "Ek-B tablosunda özetlenmiştir. Kritik altyapı düğümlerinde yedeklilik oranı %99,95 hedefine "
+                "ulaşmış olup kimlik doğrulama geçitlerinde donanım tabanlı anahtar rotasyonu devreye alınmıştır."
+            ),
+            (
+                "Risk değerlendirme komitesi, tedarikçi erişimlerinin oturum bazlı izlenmesini ve her belge "
+                "görüntüleme işleminin zaman damgalı erişim günlüğüne kaydedilmesini zorunlu kılmıştır. "
+                "Anormal erişim örüntüleri SIEM korelasyon motoruna anlık olarak iletilmektedir."
+            ),
+            (
+                "All cryptographic key material and incident response playbooks referenced herein are subject "
+                "to mandatory quarterly review. Access sessions are logged with unique session identifiers "
+                "and strict retention controls in accordance with corporate governance standards."
+            ),
+        ],
+        "table_rows": [
+            ("MOD-101", "Çekirdek Ağ Geçidi", "142.500 TL", "Onaylandı"),
+            ("MOD-204", "Adli Günlük Sunucusu", "89.200 TL", "İncelemede"),
+            ("MOD-309", "Donanım Güvenlik Modülü", "215.000 TL", "Kritik"),
+            ("MOD-412", "Uç Nokta İzleme Ajanı", "64.800 TL", "Aktif"),
+        ],
+    },
+    "val": {
+        "institutions": [
+            "ORION ENTERPRISE SECURITY LABS",
+            "DELTA KRİPTOGRAFİ VE SİSTEM MÜHENDİSLİĞİ",
+            "EGE TELEKOMÜNİKASYON ALTYAPI A.Ş.",
+        ],
+        "classifications": [
+            "TİCARİ SIR — YETKİSİZ PAYLAŞILAMAZ",
+            "RESTRICTED — AUDIT DIVISION",
+            "HİZMETE ÖZEL — DOĞRULAMA",
+        ],
+        "topics": [
+            "Stratejik Ortaklık ve Lisans Değerleme Özeti",
+            "Olay Müdahale ve Adli Delil Muhafaza Prosedürü",
+            "Bulut Depolama Şifreleme ve Anahtar Dağıtım Protokolü",
+        ],
+        "paragraphs": [
+            (
+                "Denetim ekibi tarafından gerçekleştirilen sızma testleri neticesinde tespit edilen yapılandırma "
+                "iyileştirmeleri öncelik sırasına göre planlanmıştır. Tüm kimlik doğrulama belirteçleri "
+                "donanım güvenlik modülleri üzerinde imzalanarak saklanmaktadır."
+            ),
+            (
+                "Yedekleme merkezleri arasındaki veri replikasyonu uçtan uca kimlik doğrulamalı tüneller üzerinden "
+                "yürütülmekte olup olası bağlantı kesintilerine karşı otomatik devralma senaryoları test edilmiştir. "
+                "Servis seviyesi hedefleri haftalık izleme panellerinden takip edilmektedir."
+            ),
+            (
+                "Quarterly vulnerability remediation tracking requires cryptographic verification of every firmware "
+                "artifact prior to staging deployment. Telemetry archives are retained under dual-custody "
+                "governance policies across isolated verification clusters."
+            ),
+        ],
+        "table_rows": [
+            ("VAL-601", "Anahtar Yönetim Kümesi", "174.000 TL", "Doğrulandı"),
+            ("VAL-615", "Sertifika Otoritesi", "98.600 TL", "Aktif"),
+            ("VAL-629", "Yedek İletişim Hattı", "52.300 TL", "Planlandı"),
+        ],
+    },
+    "test": {
+        "institutions": [
+            "KARADENİZ YAZILIM VE SAVUNMA ENSTİTÜSÜ",
+            "AKDENİZ FİNANSAL TEKNOLOJİLER GRUBU",
+            "ATLAS SİBER DAYANIKLILIK MERKEZİ",
+        ],
+        "classifications": [
+            "ÇOK GİZLİ — SINIRLI DAĞITIM",
+            "STRICTLY CONFIDENTIAL — NO COPY",
+            "ÖZEL DENETİM KAYDI — SINIFLANDIRILMIŞ",
+        ],
+        "topics": [
+            "Otonom Uçuş Kontrol Yazılımı Doğrulama Raporu",
+            "Bankacılık Çekirdek Veri Tabanı Geçiş Planı",
+            "Kuantum Sonrası Kriptografi Uyum Yol Haritası",
+        ],
+        "paragraphs": [
+            (
+                "Nihai kabul testlerinde ölçülen uçtan uca gecikme değerleri belirlenen tolerans eşiklerinin "
+                "altında kalmıştır. Kurum içi belge dağıtım kanalları yalnızca yetkili terminallerden "
+                "görüntüleme izni verecek şekilde sınırlandırılmıştır."
+            ),
+            (
+                "Adli bilişim inceleme prosedürü gereğince şüpheli görsellerin ham bayt özetleri değiştirilmeden "
+                "kayıt altına alınır ve perspektif düzeltme sonrası çoklu blok oylamasıyla oturum doğrulaması "
+                "gerçekleştirilir. Yanlış suçlama olasılığı istatistiksel olarak sınırlandırılmıştır."
+            ),
+            (
+                "Independent verification benchmarks confirm deterministic recovery across heterogeneous display "
+                "panels and mobile optics. Chain-of-custody records bind cryptographic hashes with calibrated "
+                "confidence indicators for investigative review."
+            ),
+        ],
+        "table_rows": [
+            ("TST-801", "Optik Doğrulama Modülü", "131.900 TL", "Testte"),
+            ("TST-814", "Zaman Damgası Sunucusu", "76.400 TL", "Aktif"),
+            ("TST-827", "Adli Arşiv Düğümü", "194.200 TL", "Onaylandı"),
+        ],
+    },
+}
 
-_CLASSIFICATIONS = [
-    "GİZLİ — HİZMETE ÖZEL",
-    "KURUM İÇİ — DAĞITIM YASAKTIR",
-    "CONFIDENTIAL — INTERNAL ONLY",
-    "TİCARİ SIR — YETKİSİZ PAYLAŞILAMAZ",
-]
-
-_TOPICS = [
-    "2026 Q4 Bütçe Revizyonu ve Tedarik Sözleşmesi",
-    "Ağ Segmentasyonu ve Sıfır Güven Mimari Geçiş Planı",
-    "Yeni Nesil Sensör Kalibrasyon Parametreleri",
-    "Kurumsal Veri Sızıntısı Önleme (DLP) Denetim Raporu",
-    "Stratejik Ortaklık ve Lisans Değerleme Özeti",
-    "Olay Müdahale ve Adli Delil Muhafaza Prosedürü",
-]
-
-_PARAGRAPHS = [
-    (
-        "Bu doküman yalnızca yetkili proje personeli ve denetim birimi tarafından görüntülenmek üzere "
-        "hazırlanmıştır. Belge içeriğinin ekran görüntüsü alınması, fiziksel olarak çoğaltılması veya "
-        "üçüncü taraflarla paylaşılması kurum içi bilgi güvenliği politikası uyarınca yasaktır."
-    ),
-    (
-        "Üçüncü çeyrek saha testlerinde elde edilen gecikme, doğruluk ve bant genişliği ölçümleri "
-        "Ek-B tablosunda özetlenmiştir. Kritik altyapı düğümlerinde yedeklilik oranı %99,95 hedefine "
-        "ulaşmış olup kimlik doğrulama geçitlerinde donanım tabanlı anahtar rotasyonu devreye alınmıştır."
-    ),
-    (
-        "Risk değerlendirme komitesi, tedarikçi erişimlerinin oturum bazlı izlenmesini ve her belge "
-        "görüntüleme işleminin zaman damgalı erişim günlüğüne kaydedilmesini zorunlu kılmıştır. "
-        "Anormal erişim örüntüleri SIEM korelasyon motoruna anlık olarak iletilmektedir."
-    ),
-    (
-        "All cryptographic key material and incident response playbooks referenced herein are subject "
-        "to mandatory quarterly review. Access sessions are logged with unique session identifiers "
-        "and strict retention controls in accordance with corporate governance standards."
-    ),
-]
-
-_TABLE_ROWS = [
-    ("MOD-101", "Çekirdek Ağ Geçidi", "142.500 TL", "Onaylandı"),
-    ("MOD-204", "Adli Günlük Sunucusu", "89.200 TL", "İncelemede"),
-    ("MOD-309", "Donanım Güvenlik Modülü", "215.000 TL", "Kritik"),
-    ("MOD-412", "Uç Nokta İzleme Ajanı", "64.800 TL", "Aktif"),
-    ("MOD-518", "Yedekleme Kasası", "118.400 TL", "Planlandı"),
-]
+_INSTITUTIONS = [x for s in _SPLIT_POOLS.values() for x in s["institutions"]]
+_CLASSIFICATIONS = [x for s in _SPLIT_POOLS.values() for x in s["classifications"]]
+_TOPICS = [x for s in _SPLIT_POOLS.values() for x in s["topics"]]
+_PARAGRAPHS = [x for s in _SPLIT_POOLS.values() for x in s["paragraphs"]]
+_TABLE_ROWS = [x for s in _SPLIT_POOLS.values() for x in s["table_rows"]]
 
 
 def discover_fonts() -> list[str]:
@@ -113,6 +191,15 @@ class SyntheticDocumentGenerator:
         self.off_white_min = off_white_min
         self.off_white_max = off_white_max
         self.fonts = discover_fonts()
+        if len(self.fonts) >= 3:
+            self.split_fonts = {
+                "train": self.fonts[0::3],
+                "val": self.fonts[1::3],
+                "test": self.fonts[2::3],
+                "all": self.fonts,
+            }
+        else:
+            self.split_fonts = {"train": self.fonts, "val": self.fonts, "test": self.fonts, "all": self.fonts}
 
     def _wrap_text(
         self,
@@ -146,6 +233,7 @@ class SyntheticDocumentGenerator:
         institution: str | None = None,
         body_paragraphs: Sequence[str] | None = None,
         doc_code: str | None = None,
+        split: str = "all",
     ) -> Image.Image:
         """Render a synthetic institutional document page with off-white calibration."""
         rng = random.Random(seed)
@@ -159,7 +247,9 @@ class SyntheticDocumentGenerator:
         img = Image.new("RGB", (width, height), bg_color)
         draw = ImageDraw.Draw(img)
 
-        font_path = rng.choice(self.fonts) if self.fonts else None
+        pool_key = split if split in _SPLIT_POOLS else "all"
+        font_pool = self.split_fonts.get(pool_key, self.fonts)
+        font_path = rng.choice(font_pool) if font_pool else None
         font_title = _load_font(font_path, 30)
         font_sub = _load_font(font_path, 22)
         font_body = _load_font(font_path, 20)
@@ -174,9 +264,23 @@ class SyntheticDocumentGenerator:
         usable_w = width - 2 * margin_x
         y = 56
 
-        cls_text = classification or rng.choice(_CLASSIFICATIONS)
-        inst_text = institution or rng.choice(_INSTITUTIONS)
-        topic_text = title or rng.choice(_TOPICS)
+        if pool_key in _SPLIT_POOLS:
+            pool = _SPLIT_POOLS[pool_key]
+            cls_pool = pool["classifications"]
+            inst_pool = pool["institutions"]
+            topic_pool = pool["topics"]
+            para_pool = pool["paragraphs"]
+            row_pool = pool["table_rows"]
+        else:
+            cls_pool = _CLASSIFICATIONS
+            inst_pool = _INSTITUTIONS
+            topic_pool = _TOPICS
+            para_pool = _PARAGRAPHS
+            row_pool = _TABLE_ROWS
+
+        cls_text = classification or rng.choice(cls_pool)
+        inst_text = institution or rng.choice(inst_pool)
+        topic_text = title or rng.choice(topic_pool)
         code_text = doc_code or f"DOC-{rng.randint(1000, 9999)}-TR"
 
         # Classification banner
@@ -204,7 +308,7 @@ class SyntheticDocumentGenerator:
         y += 38
 
         # Paragraphs & sections
-        paras = list(body_paragraphs) if body_paragraphs else rng.sample(_PARAGRAPHS, k=len(_PARAGRAPHS))
+        paras = list(body_paragraphs) if body_paragraphs else rng.sample(para_pool, k=len(para_pool))
         layout_style = rng.choice(["report", "memo", "table_heavy"])
 
         for idx, p_text in enumerate(paras):
@@ -244,7 +348,7 @@ class SyntheticDocumentGenerator:
                     draw.text((x_cur + 8, y + 7), h_txt, fill=ink, font=font_small)
                     x_cur += cw
                 y += row_h
-                rows = rng.sample(_TABLE_ROWS, k=min(4, len(_TABLE_ROWS)))
+                rows = rng.sample(row_pool, k=min(4, len(row_pool)))
                 for r_idx, row in enumerate(rows):
                     if y + row_h > height - 140:
                         break
@@ -345,7 +449,7 @@ class SyntheticDocumentGenerator:
             split_dir.mkdir(parents=True, exist_ok=True)
             block_counter = 0
             for p_idx in indices:
-                page = self.generate_page(seed=seed * 10007 + p_idx)
+                page = self.generate_page(seed=seed * 10007 + p_idx, split=split_name)
                 blocks = self.extract_blocks(
                     page,
                     tile_size=tile_size,
@@ -363,6 +467,7 @@ class SyntheticDocumentGenerator:
             "blocks_per_page": blocks_per_page,
             "tile_size": tile_size,
             "off_white_range": [self.off_white_min, self.off_white_max],
+            "disjoint_content_pools": True,
             "split_block_counts": counts,
         }
         with open(out / "metadata.json", "w", encoding="utf-8") as f:
@@ -409,7 +514,7 @@ class SyntheticDocBlockDataset(Dataset):
         if self.on_the_fly:
             split_offset = {"train": 0, "val": 100_000, "test": 200_000}.get(self.split, 300_000)
             page_seed = self.seed + split_offset + (idx // 8)
-            page = self.generator.generate_page(seed=page_seed)
+            page = self.generator.generate_page(seed=page_seed, split=self.split)
             blocks = self.generator.extract_blocks(
                 page,
                 tile_size=self.tile_size,

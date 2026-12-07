@@ -54,3 +54,13 @@ presets:
     bg_mask: 0.0
     use_ecc: true
     use_tiling: true
+
+  with_gan_srm:
+    arch: "doc_residual"
+    enable_moire: true
+    use_perceptual: true
+    bg_mask: 2.0
+    use_ecc: true
+    use_tiling: true
+    use_gan: true
+    use_srm: true

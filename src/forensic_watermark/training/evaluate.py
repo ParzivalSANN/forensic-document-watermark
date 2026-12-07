@@ -11,6 +11,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from PIL import Image
+from sklearn.metrics import f1_score, precision_score, recall_score
 import torch
 
 from ..coding.payload import decode_session_payload, encode_session_payload
@@ -36,7 +38,7 @@ def evaluate_false_positive_rate(
 
     pages_needed = max(1, (num_images + 15) // 16)
     for p in range(pages_needed):
-        page = gen.generate_page(seed=seed + p)
+        page = gen.generate_page(seed=seed + p, split="test")
         extracted = gen.extract_blocks(page, tile_size=tile_size, max_blocks=16, rng=rng)
         for blk in extracted:
             if len(blocks) < num_images:
@@ -70,7 +72,7 @@ def evaluate_crop_recovery(
     gen = SyntheticDocumentGenerator()
     recovered = 0
     for i in range(num_pages):
-        page_rgb = np.asarray(gen.generate_page(seed=seed + i), dtype=np.uint8)
+        page_rgb = np.asarray(gen.generate_page(seed=seed + i, split="test"), dtype=np.uint8)
         sid = 10000 + i * 73
         wm_page, _ = embed_tiled_page(page_rgb, sid, block_encoder_fn)
 
@@ -95,26 +97,71 @@ def evaluate_crop_recovery(
     }
 
 
+def _bit_level_stats(
+    logits: np.ndarray | torch.Tensor,
+    targets: np.ndarray | torch.Tensor,
+    n_bootstrap: int = 500,
+    seed: int = 42,
+) -> dict[str, float]:
+    """Compute bit accuracy (min/avg/max), precision, recall, F1, and 95% bootstrap CI."""
+    l_np = logits.detach().cpu().numpy() if isinstance(logits, torch.Tensor) else np.asarray(logits)
+    t_np = targets.detach().cpu().numpy() if isinstance(targets, torch.Tensor) else np.asarray(targets)
+    preds = (l_np > 0.0).astype(np.uint8)
+    t_bin = t_np.astype(np.uint8)
+
+    per_sample_acc = (preds == t_bin).mean(axis=1)
+    y_true = t_bin.ravel()
+    y_pred = preds.ravel()
+
+    rng = np.random.default_rng(seed)
+    n = len(per_sample_acc)
+    if n > 1:
+        boot = [float(per_sample_acc[rng.integers(0, n, size=n)].mean()) for _ in range(n_bootstrap)]
+        ci_low, ci_high = float(np.percentile(boot, 2.5)), float(np.percentile(boot, 97.5))
+    else:
+        ci_low = ci_high = float(per_sample_acc.mean())
+
+    return {
+        "bit_accuracy": round(float(per_sample_acc.mean()), 4),
+        "bit_acc_min": round(float(per_sample_acc.min()), 4),
+        "bit_acc_avg": round(float(per_sample_acc.mean()), 4),
+        "bit_acc_max": round(float(per_sample_acc.max()), 4),
+        "ci95_low": round(ci_low, 4),
+        "ci95_high": round(ci_high, 4),
+        "precision": round(float(precision_score(y_true, y_pred, zero_division=0)), 4),
+        "recall": round(float(recall_score(y_true, y_pred, zero_division=0)), 4),
+        "f1": round(float(f1_score(y_true, y_pred, zero_division=0)), 4),
+    }
+
+
 def evaluate_robustness_curve(
     checkpoint_path: str | Path | None,
     output_dir: str | Path,
     num_blocks: int = 64,
     fpr_images: int = 1000,
     device_str: str = "auto",
+    test_dir: str | Path | None = None,
 ) -> dict:
     seed_everything(42)
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if device_str == "auto" and torch.cuda.is_available() else (device_str if device_str != "auto" else "cpu"))
 
-    gen = SyntheticDocumentGenerator()
-    rng = random.Random(42)
     clean_blocks: list[np.ndarray] = []
-    for p in range(max(1, (num_blocks + 7) // 8)):
-        page = gen.generate_page(seed=5000 + p)
-        for b in gen.extract_blocks(page, tile_size=256, max_blocks=8, rng=rng):
-            if len(clean_blocks) < num_blocks:
-                clean_blocks.append(np.asarray(b, dtype=np.uint8))
+    if test_dir is not None and Path(test_dir).is_dir():
+        png_files = sorted(Path(test_dir).glob("*.png"))[:num_blocks]
+        for p_file in png_files:
+            clean_blocks.append(np.asarray(Image.open(p_file).convert("RGB").resize((256, 256)), dtype=np.uint8))
+
+    if not clean_blocks:
+        gen = SyntheticDocumentGenerator()
+        rng = random.Random(42)
+        for p in range(max(1, (num_blocks + 7) // 8)):
+            page = gen.generate_page(seed=5000 + p, split="test")
+            for b in gen.extract_blocks(page, tile_size=256, max_blocks=8, rng=rng):
+                if len(clean_blocks) < num_blocks:
+                    clean_blocks.append(np.asarray(b, dtype=np.uint8))
+
     clean_u8 = np.stack(clean_blocks, axis=0)
     clean_t = torch.from_numpy(clean_u8.astype(np.float32) / 255.0).permute(0, 3, 1, 2).to(device)
 
@@ -137,8 +184,8 @@ def evaluate_robustness_curve(
             dist_t = distortion(dwt_wm_t, intensity=inten) if inten > 0 else dwt_wm_t
         dist_u8 = np.clip(np.round(dist_t.cpu().numpy().transpose(0, 2, 3, 1) * 255.0), 0, 255).astype(np.uint8)
         logits = dwt.decode_batch_logits(dist_u8)
-        acc = compute_bit_accuracy(logits, msgs_np)
-        dwt_curve.append({"intensity": inten, "bit_accuracy": round(acc, 4)})
+        stats = _bit_level_stats(logits, msgs_np)
+        dwt_curve.append({"intensity": inten, **stats})
 
     results["dwt_dct"] = {
         "psnr_db": round(compute_psnr(clean_u8, dwt_wm_u8), 3),
@@ -167,8 +214,8 @@ def evaluate_robustness_curve(
             for inten in intensities:
                 dist_t = system.distortion(wm_t, intensity=inten) if inten > 0 else wm_t
                 logits = system.decoder(dist_t)
-                acc = compute_bit_accuracy(logits, msgs_t)
-                nn_curve.append({"intensity": inten, "bit_accuracy": round(acc, 4)})
+                stats = _bit_level_stats(logits, msgs_t)
+                nn_curve.append({"intensity": inten, **stats})
 
         def _nn_enc(tiles_u8: np.ndarray, bits96: np.ndarray) -> np.ndarray:
             xt = torch.from_numpy(tiles_u8.astype(np.float32) / 255.0).permute(0, 3, 1, 2).to(device)
@@ -219,6 +266,7 @@ def main() -> None:
     parser.add_argument("--num-blocks", type=int, default=64)
     parser.add_argument("--fpr-images", type=int, default=1000)
     parser.add_argument("--device", type=str, default="auto")
+    parser.add_argument("--test-dir", type=str, default=None)
     args = parser.parse_args()
 
     res = evaluate_robustness_curve(
@@ -227,6 +275,7 @@ def main() -> None:
         num_blocks=args.num_blocks,
         fpr_images=args.fpr_images,
         device_str=args.device,
+        test_dir=args.test_dir,
     )
     print(json.dumps(res, indent=2))
 

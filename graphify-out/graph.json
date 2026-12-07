@@ -1,0 +1,61 @@
+{
+  "project": "forensic-document-watermark",
+  "repo": "https://github.com/ParzivalSANN/forensic-document-watermark",
+  "updated_at": "2026-12-07",
+  "nodes": [
+    {"id": "config", "path": "src/forensic_watermark/config.py", "layer": "core"},
+    {"id": "coding", "path": "src/forensic_watermark/coding/", "layer": "coding"},
+    {"id": "data_synthetic", "path": "src/forensic_watermark/data/synthetic_docs.py", "layer": "data"},
+    {"id": "data_real", "path": "src/forensic_watermark/data/real_captures.py", "layer": "data"},
+    {"id": "models_neural", "path": "src/forensic_watermark/models/", "layer": "models"},
+    {"id": "models_gan", "path": "src/forensic_watermark/models/discriminator.py", "layer": "models"},
+    {"id": "models_baselines", "path": "src/forensic_watermark/models/baselines/", "layer": "baselines"},
+    {"id": "pipeline", "path": "src/forensic_watermark/pipeline/", "layer": "pipeline"},
+    {"id": "forensics_ml", "path": "src/forensic_watermark/forensics/meta_classifier.py", "layer": "forensics"},
+    {"id": "training", "path": "src/forensic_watermark/training/", "layer": "training"},
+    {"id": "server", "path": "src/forensic_watermark/server/", "layer": "server"},
+    {"id": "notebooks", "path": "notebooks/", "layer": "experiments"},
+    {"id": "tests", "path": "tests/", "layer": "verification"}
+  ],
+  "edges": [
+    {"from": "config", "to": "models_neural"},
+    {"from": "config", "to": "models_gan"},
+    {"from": "config", "to": "data_synthetic"},
+    {"from": "coding", "to": "data_synthetic"},
+    {"from": "coding", "to": "data_real"},
+    {"from": "coding", "to": "pipeline"},
+    {"from": "coding", "to": "forensics_ml"},
+    {"from": "models_neural", "to": "pipeline"},
+    {"from": "models_baselines", "to": "pipeline"},
+    {"from": "models_neural", "to": "training"},
+    {"from": "models_gan", "to": "training"},
+    {"from": "data_synthetic", "to": "training"},
+    {"from": "data_real", "to": "training"},
+    {"from": "pipeline", "to": "forensics_ml"},
+    {"from": "data_synthetic", "to": "forensics_ml"},
+    {"from": "pipeline", "to": "server"},
+    {"from": "data_synthetic", "to": "server"},
+    {"from": "training", "to": "notebooks"},
+    {"from": "forensics_ml", "to": "notebooks"}
+  ],
+  "invariants": {
+    "synthetic_split_level": "page-level + disjoint _SPLIT_POOLS (text & fonts)",
+    "real_capture_split_level": "device_id-disjoint enforced by validate_device_splits",
+    "meta_classifier_scaling": "StandardScaler fit strictly on X_train inside sklearn Pipeline"
+  },
+  "verified_metrics": {
+    "pytest": "21 passed in 51.12s",
+    "onnx_cpu_24tiles_encode_ms": 903.32,
+    "onnx_cpu_24tiles_decode_ms": 222.67,
+    "meta_verifier_dwt_dct_best": {
+      "model": "ExtraTrees",
+      "f1": 0.9667,
+      "roc_auc": 0.9933,
+      "slice_f1_min": 0.9091,
+      "slice_f1_avg": 0.9664,
+      "slice_f1_max": 1.0,
+      "ci95": [0.9167, 1.0],
+      "multiclass_f1_macro": 0.9778
+    }
+  }
+}

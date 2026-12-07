@@ -1,0 +1,91 @@
+# Graphify Project Knowledge Graph & Step Ledger
+
+> **Token-Saving Entrypoint:** Read this file first before scanning the repository. It maps every module, dependency, data-leakage invariant, verified benchmark number, and completed/next milestone for `forensic-document-watermark`.
+
+## 1. Architecture Dependency Graph
+
+```mermaid
+flowchart LR
+  CFG[config.py + configs/*.yaml] --> DATA[data/synthetic_docs.py & real_captures.py]
+  CFG --> MODELS[models/encoder.py, decoder.py, distortions.py, losses.py, discriminator.py]
+  CODING[coding/crc16.py, bch.py, payload.py] --> DATA
+  CODING --> PIPE[pipeline/tiling.py, perspective.py, metrics.py, onnx_runtime.py]
+  CODING --> META[forensics/meta_classifier.py]
+  MODELS --> TRAIN[training/train.py, finetune.py, evaluate.py]
+  DATA --> TRAIN
+  PIPE --> TRAIN
+  MODELS --> PIPE
+  PIPE --> META
+  DATA --> META
+  PIPE --> SERVER[server/database.py, service.py, app.py, static/*]
+  DATA --> SERVER
+  TRAIN --> NB[notebooks/01_colab_train_watermark.ipynb & 02_experiments_ablations_eval.ipynb]
+  META --> NB
+```
+
+## 2. Module Map (Exact Symbols & Responsibilities)
+
+| Layer | File | Key Symbols | Purpose |
+|---|---|---|---|
+| Config | `src/forensic_watermark/config.py` | `ProjectConfig`, `GANConfig`, `load_config`, `apply_ablation_preset`, `seed_everything` | YAML configs (`default.yaml`, `unet_plan_b.yaml`, `gan_srm.yaml`, `ablations.yaml`) |
+| Coding (H2) | `src/forensic_watermark/coding/crc16.py` | `crc16_ccitt`, `append_crc16`, `verify_and_extract_crc16` | 24-bit session ID + 16-bit CRC-16-CCITT framing |
+| Coding (H2) | `src/forensic_watermark/coding/bch.py` | `BCH96_40` | Shortened binary BCH(96, 40, t=9) over GF(2^7), Berlekamp–Massey + Chien search |
+| Coding (H2) | `src/forensic_watermark/coding/payload.py` | `encode_session_payload`, `decode_session_payload`, `compute_false_alarm_probability` | 96-bit codeword + theoretical P(FA) bounds |
+| Data (H1/H3) | `src/forensic_watermark/data/synthetic_docs.py` | `_SPLIT_POOLS`, `SyntheticDocumentGenerator`, `SyntheticDocBlockDataset` | Off-white `[242,250]` doc generator with disjoint train/val/test content & font pools |
+| Data (H3) | `src/forensic_watermark/data/real_captures.py` | `RealCaptureRecord`, `validate_device_splits`, `RealCaptureTileDataset` | Real phone capture manifest loader; blocks train/test device overlap |
+| Models (H1) | `src/forensic_watermark/models/encoder.py` | `DocumentWatermarkEncoder`, `UNetWatermarkEncoder` | Primary residual multi-scale encoder & Plan-B StegaStamp U-Net |
+| Models (H1) | `src/forensic_watermark/models/decoder.py` | `DocumentWatermarkDecoder` | 5-stage strided CNN + dual global pooling -> 96 logits |
+| Models (H1) | `src/forensic_watermark/models/distortions.py` | `DiffJPEG`, `ScreenCameraDistortionLayer` | Differentiable perspective, blur, color/gamma, noise, DiffJPEG, moiré |
+| Models (GAN) | `src/forensic_watermark/models/discriminator.py` | `SRMHighPassFilter`, `PatchGANDiscriminator` | 3-kernel RGB SRM steganalysis filters + spectral-norm PatchGAN |
+| Models (H1) | `src/forensic_watermark/models/losses.py` | `PerceptualLoss`, `WatermarkLoss` | BCE + MSE + VGG16 perceptual + Sobel off-white background mask loss |
+| Baselines | `src/forensic_watermark/models/baselines/` | `DWTDCTWatermark`, `HiDDeNWatermarkNet` | Classical 2-level Haar DWT + 8×8 DCT & HiDDeN ECCV 2018 baselines |
+| Pipeline | `src/forensic_watermark/pipeline/perspective.py` | `order_corners`, `rectify_document`, `suggest_document_corners` | 4-corner perspective rectification & auto-quadrilateral suggestion |
+| Pipeline | `src/forensic_watermark/pipeline/tiling.py` | `embed_tiled_page`, `decode_tiled_page`, `ForensicDecodeResult` | 256×256 tiling, half-stride phase search, majority + soft-LLR voting, confidence score |
+| Pipeline | `src/forensic_watermark/pipeline/onnx_runtime.py` | `export_to_onnx`, `ONNXWatermarkEngine`, `DWTDCTEngine` | ONNX export + parity check + CPU Runtime |
+| Forensics (ML) | `src/forensic_watermark/forensics/meta_classifier.py` | `FEATURE_NAMES`, `extract_forensic_features`, `run_meta_classifier_benchmark` | 20 forensic features + 7-model benchmark (`KNN`, `RandomForest`, `ExtraTrees`, `HistGradientBoosting`, `SVM_RBF`, `LogisticRegression`, `MLP`) |
+| Training | `src/forensic_watermark/training/` | `train.py`, `finetune.py`, `evaluate.py` | Curriculum AMP/GAN training, device-disjoint H3 fine-tuning, robustness/FPR/bootstrap CI eval |
+| Server (H4) | `src/forensic_watermark/server/` | `ForensicDatabase`, `ForensicWatermarkService`, `create_app`, `static/*` | FastAPI backend, SQLite KVKK access logs, raw-byte SHA-256 chain of custody, 4-corner loupe UI |
+
+---
+
+## 3. Data-Leakage Invariants & Dataset Sizes
+
+1. **Page-Level Split First:** `generate_dataset_to_disk` splits page indices `(80% / 10% / 10%)` *before* extracting `256×256` blocks.
+2. **Disjoint Content & Font Pools (`_SPLIT_POOLS`):** `train`, `val`, and `test` use completely non-overlapping institutions, classifications, topics, paragraphs, table rows, and partitioned system TrueType fonts (`split="train" | "val" | "test"`).
+3. **Device-Disjoint Real Captures (`validate_device_splits`):** Raises `ValueError` if any `device_id` appears in both `train` and `test`.
+4. **Strict Featurization Ordering (`meta_classifier.py`):** `StandardScaler` and all 7 classifiers fit strictly on `split="train"` pages and evaluate strictly on held-out `split="test"` pages.
+5. **Dataset Scale:**
+   - Full synthetic config (`configs/default.yaml`): `10,000` pages × `16` blocks = `160,000` blocks (`128,000` train / `16,000` val / `16,000` test).
+   - Colab initial fast pass (`notebooks/01_colab_train_watermark.ipynb`): `1,000` pages × `16` blocks = `16,000` blocks (`12,800` train / `1,600` val / `1,600` test).
+   - H3 real phone captures target: `>= 300` photos across `>= 2` devices (`>= 1` held-out test device).
+   - H2 false-positive check target: `>= 1,000` unwatermarked images (`0` false positives).
+
+---
+
+## 4. Step Ledger & Verified Milestones
+
+- [x] **Step 1 — Core Coding, Data, Models, Pipeline, Server, UI & Tests**
+  - Verified `21 / 21` tests passing (`pytest -v` in `51.12s`): CRC-16, BCH(96,40,t=9) 0–9 bit error correction, 2,000 random unwatermarked vectors with `0` false positives, finite gradients for `doc_residual` / `unet` / `hidden` + all 6 distortion sub-layers + `SRMHighPassFilter` / `PatchGANDiscriminator`, 50% crop recovery, 4-corner perspective roundtrip, FastAPI SHA-256 + SQLite custody roundtrip.
+- [x] **Step 2 — ONNX CPU Speed & Parity Verification**
+  - PyTorch–ONNX max abs diff: Encoder `5.96e-08`, Decoder `9.69e-08`.
+  - 24-tile (`1024×1536`) CPU latency: Encode `903.32 ms` (< `1500 ms` H4 target), Decode `222.67 ms` (< `2000 ms` H4 target).
+- [x] **Step 3 — GitHub Repository & Colab 1-Click Pipeline**
+  - Repo: `https://github.com/ParzivalSANN/forensic-document-watermark` (`main` branch, public).
+  - Colab notebooks auto-clone repo, mount Google Drive, persist checkpoints & ONNX exports (`DRIVE_DIR/onnx/`).
+- [x] **Step 4 — Academic Enhancements (Zero-Leakage + SRM-PatchGAN + 7-Model Meta-Verifier)**
+  - Added `_SPLIT_POOLS` disjoint train/val/test text & font pools + `--test-dir` and bit-level Precision/Recall/F1/95% Bootstrap CI in `evaluate.py`.
+  - Added `SRMHighPassFilter` + `PatchGANDiscriminator` + `configs/gan_srm.yaml` + optional GAN loop in `train.py`.
+  - Built 20-feature `meta_classifier.py` and benchmarked 7 models on `DWTDCTEngine` (`100` train / `60` test strictly disjoint page samples across clean/mild/medium/severe/cropped):
+    - `ExtraTrees`: **F1 = 0.9667**, **ROC-AUC = 0.9933**, **Slice F1 min/avg/max = 0.9091 / 0.9664 / 1.0000**, **95% CI = [0.9167, 1.0000]**, **Multiclass Macro F1 = 0.9778**
+    - `RandomForest`: **F1 = 0.9508**, **ROC-AUC = 0.9922**, **Slice F1 min/avg/max = 0.8333 / 0.9513 / 1.0000**, **Multiclass Macro F1 = 0.9778**
+    - `KNN`: **F1 = 0.9492**, **ROC-AUC = 0.9911**, **Slice F1 min/avg/max = 0.8333 / 0.9485 / 1.0000**
+    - `SVM_RBF`: **F1 = 0.9091**, **ROC-AUC = 0.9978**, **Slice F1 min/avg/max = 0.7500 / 0.9192 / 1.0000**
+    - `HistGradientBoosting`: **F1 = 0.9062**, **ROC-AUC = 0.9556**, **Slice F1 min/avg/max = 0.8333 / 0.9051 / 0.9231**
+    - `LogisticRegression`: **F1 = 0.8923**, **ROC-AUC = 0.9889**, **Slice F1 min/avg/max = 0.8000 / 0.8981 / 1.0000**
+    - `MLP`: **F1 = 0.8571**, **ROC-AUC = 0.9933**, **Slice F1 min/avg/max = 0.7059 / 0.8665 / 0.9231**
+
+## 5. Pending Next Milestones
+
+- [ ] Finish active Colab T4 GPU baseline training (`configs/default.yaml`, then scale to `10,000` pages) and copy `encoder.onnx` / `decoder.onnx` from Drive into `models/onnx/`.
+- [ ] Run comparative `configs/gan_srm.yaml` (`with_gan_srm`) and `hidden_baseline` + ablation runs in Colab (`02_experiments_ablations_eval.ipynb`).
+- [ ] Collect `>= 300` real screen-camera photos (H3) via Web UI Tab 4, fine-tune decoder with `finetune.py` (`>= 80%` on held-out phone), and re-run 7-model Meta-Verifier on trained ONNX engine.

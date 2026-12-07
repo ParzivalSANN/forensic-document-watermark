@@ -16,6 +16,7 @@ from torch.utils.data import DataLoader
 from ..coding.payload import decode_session_payload
 from ..config import ProjectConfig, apply_ablation_preset, load_config, seed_everything
 from ..data.synthetic_docs import SyntheticDocBlockDataset
+from ..models.discriminator import PatchGANDiscriminator
 from ..models.losses import WatermarkLoss
 from ..models.watermark_net import build_watermark_system
 from ..pipeline.metrics import compute_bit_accuracy, compute_psnr, compute_ssim
@@ -149,6 +150,13 @@ def run_training(
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, cfg.training.epochs))
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
+    disc: PatchGANDiscriminator | None = None
+    disc_opt: torch.optim.Optimizer | None = None
+    bce_adv = torch.nn.BCEWithLogitsLoss()
+    if cfg.gan.use_gan:
+        disc = PatchGANDiscriminator(use_srm=cfg.gan.use_srm).to(device)
+        disc_opt = torch.optim.AdamW(disc.parameters(), lr=cfg.gan.disc_lr, weight_decay=cfg.training.weight_decay)
+
     start_epoch = 0
     best_score = -1.0
     history: list[dict[str, Any]] = []
@@ -160,6 +168,10 @@ def run_training(
         scheduler.load_state_dict(ckpt["scheduler"])
         if "scaler" in ckpt and use_amp:
             scaler.load_state_dict(ckpt["scaler"])
+        if disc is not None and "discriminator" in ckpt:
+            disc.load_state_dict(ckpt["discriminator"])
+        if disc_opt is not None and "disc_optimizer" in ckpt:
+            disc_opt.load_state_dict(ckpt["disc_optimizer"])
         start_epoch = int(ckpt["epoch"]) + 1
         best_score = float(ckpt.get("best_score", -1.0))
 
@@ -174,17 +186,45 @@ def run_training(
             cfg.training.curriculum_ramp_epochs,
         )
         system.train()
+        if disc is not None:
+            disc.train()
+        gan_active = disc is not None and disc_opt is not None and (epoch >= cfg.gan.gan_start_epoch)
+
         train_losses: list[float] = []
         train_accs: list[float] = []
+        train_d_losses: list[float] = []
+        train_g_adv_losses: list[float] = []
 
         for images, msgs, _ in train_loader:
             images = images.to(device)
             msgs = msgs.to(device)
-            optimizer.zero_grad(set_to_none=True)
 
+            # 1. Optional SRM-PatchGAN discriminator step
+            if gan_active and disc is not None and disc_opt is not None:
+                disc_opt.zero_grad(set_to_none=True)
+                with torch.no_grad():
+                    wm_detached = system.encoder(images, msgs)
+                with torch.amp.autocast("cuda", enabled=use_amp):
+                    pred_real = disc(images)
+                    pred_fake = disc(wm_detached)
+                    loss_d = 0.5 * (
+                        bce_adv(pred_real, torch.ones_like(pred_real))
+                        + bce_adv(pred_fake, torch.zeros_like(pred_fake))
+                    )
+                scaler.scale(loss_d).backward()
+                scaler.step(disc_opt)
+                train_d_losses.append(float(loss_d.detach().item()))
+
+            # 2. Encoder + Decoder generator step
+            optimizer.zero_grad(set_to_none=True)
             with torch.amp.autocast("cuda", enabled=use_amp):
                 wm, _, logits = system(images, msgs, distortion_intensity=intensity, apply_distortion=True)
                 loss, _ = criterion(logits, msgs, wm, images)
+                if gan_active and disc is not None:
+                    pred_fake_for_g = disc(wm)
+                    g_adv = bce_adv(pred_fake_for_g, torch.ones_like(pred_fake_for_g))
+                    loss = loss + cfg.gan.adv_weight * g_adv
+                    train_g_adv_losses.append(float(g_adv.detach().item()))
 
             scaler.scale(loss).backward()
             scaler.unscale_(optimizer)
@@ -204,6 +244,8 @@ def run_training(
             "intensity": round(intensity, 3),
             "train_loss": round(float(np.mean(train_losses)), 5),
             "train_bit_acc": round(float(np.mean(train_accs)), 5),
+            "train_loss_d": round(float(np.mean(train_d_losses)), 5) if train_d_losses else 0.0,
+            "train_loss_g_adv": round(float(np.mean(train_g_adv_losses)), 5) if train_g_adv_losses else 0.0,
             "val_loss": round(val_metrics["val_loss"], 5),
             "val_bit_acc": round(val_metrics["val_bit_acc"], 5),
             "val_word_recovery": round(val_metrics["val_word_recovery"], 5),
@@ -222,7 +264,7 @@ def run_training(
 
         # Selection score balances bit accuracy and visual invisibility
         score = val_metrics["val_bit_acc"] + 0.01 * min(45.0, val_metrics["val_psnr"])
-        ckpt_payload = {
+        ckpt_payload: dict[str, Any] = {
             "epoch": epoch,
             "model": system.state_dict(),
             "optimizer": optimizer.state_dict(),
@@ -232,6 +274,9 @@ def run_training(
             "config": cfg.to_dict(),
             "metrics": row,
         }
+        if disc is not None and disc_opt is not None:
+            ckpt_payload["discriminator"] = disc.state_dict()
+            ckpt_payload["disc_optimizer"] = disc_opt.state_dict()
         torch.save(ckpt_payload, out_dir / "latest.pt")
         if score >= best_score:
             best_score = score

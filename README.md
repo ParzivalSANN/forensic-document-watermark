@@ -9,14 +9,19 @@
   - `bch.py`: $\text{GF}(2^7)$ ($P(x) = x^7 + x^3 + 1$) üzerinde kısaltılmış ikili **BCH(96, 40, t=9)** kodlayıcı ve Berlekamp–Massey + Chien arama çözücüsü.
   - `payload.py`: Birleşik 96-bit kod sözcüğü kodlama/çözme ve çoklu blok uzlaşılı yanlış pozitif olasılığı hesabı.
 - **Veri Üretimi ve H3 Yakalama (`src/forensic_watermark/data/`)**:
-  - `synthetic_docs.py`: Kırık beyaz kalibrasyonlu (`[242, 250]`) Türkçe/İngilizce kurmaca kurumsal belge üreteci ve sayfa bazlı veri sızıntısız (%80/%10/%10) blok çıkarıcı.
+  - `synthetic_docs.py`: Kırık beyaz kalibrasyonlu (`[242, 250]`) Türkçe/İngilizce kurmaca kurumsal belge üreteci, ayrı `train/val/test` metin/font havuzları (`_SPLIT_POOLS`) ve sayfa bazlı veri sızıntısız (%80/%10/%10) blok çıkarıcı.
   - `real_captures.py`: Gerçek ekran-kamera fotoğrafları için `manifest.csv` yükleyici ve cihaz bazlı ayrık (`validate_device_splits`) doğrulayıcı.
-- **Derin Öğrenme Modelleri ve Bozulma Katmanı (`src/forensic_watermark/models/`)**:
+- **Derin Öğrenme Modelleri, SRM-PatchGAN ve Bozulma Katmanı (`src/forensic_watermark/models/`)**:
   - `encoder.py`: Birincil hafif çok-ölçekli artık kodlayıcı (`DocumentWatermarkEncoder`) ve Plan B StegaStamp-tarzı U-Net (`UNetWatermarkEncoder`).
   - `decoder.py`: Çift global havuzlamalı 5 aşamalı evrişimli çözücü (`DocumentWatermarkDecoder`).
+  - `discriminator.py`: Steganaliz odaklı 3 çekirdekli `SRMHighPassFilter` ve spektral normalizasyonlu `PatchGANDiscriminator` (`configs/gan_srm.yaml`).
   - `distortions.py`: Türevlenebilir perspektif, bulanıklık, renk/aydınlatma, gürültü, DiffJPEG ve PIMoG esinli moiré katmanı.
   - `losses.py`: Mesaj çapraz entropisi + MSE + VGG16 algısal kayıp + harf kenarlarına enerji yönlendiren beyaz zemin maskesi kaybı.
   - `baselines/`: Klasik `DWTDCTWatermark` (2 seviyeli Haar DWT + 8×8 DCT) ve yeniden eğitilebilir `HiDDeNWatermarkNet`.
+- **2. Aşama Adli Meta-Doğrulayıcı (`src/forensic_watermark/forensics/`)**:
+  - `meta_classifier.py`: 20 adli öznitelik çıkarımı ve sızıntısız **7 modelli klasik ML kıyaslaması** (`KNN`, `RandomForest`, `ExtraTrees`, `HistGradientBoosting`, `SVM_RBF`, `LogisticRegression`, `MLP`) — dilim bazlı `F1 min/avg/max`, ROC-AUC, PR-AUC, %95 bootstrap güven aralığı ve çok sınıflı sızıntı kanalı sınıflandırması (`scripts/run_academic_benchmark.py`).
+- **Proje Bilgi Grafiği (`graphify-out/`)**:
+  - `GRAPH_REPORT.md` & `graph.json`: Modül bağımlılık grafiği, veri sızıntısı değişmezleri, doğrulanmış metrikler ve adım günlüğü.
 - **Döşeme, Perspektif Düzeltme ve ONNX (`src/forensic_watermark/pipeline/`)**:
   - `tiling.py`: Sayfa geneline 256×256 döşeme, kırpma dayanıklılığı için yarım-adım faz araması, blok oylaması, yumuşak LLR oylaması ve nicel adli güven skoru.
   - `onnx_runtime.py`: ONNX dışa aktarma, PyTorch eşitlik doğrulaması ve CPU çıkarım motoru.

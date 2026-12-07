@@ -1,0 +1,62 @@
+seed: 42
+arch: "doc_residual"
+tile_size: 256
+message_bits: 96
+session_bits: 24
+crc_bits: 16
+bch_t: 9
+
+data:
+  off_white_min: 242
+  off_white_max: 250
+  num_pages: 10000
+  blocks_per_page: 16
+  train_split: 0.8
+  val_split: 0.1
+  test_split: 0.1
+
+model:
+  max_strength: 0.08
+  base_channels: 24
+  hidden_channels: 48
+
+loss:
+  bce: 1.0
+  mse: 1.5
+  perceptual: 0.5
+  bg_mask: 2.0
+  w_bg: 3.0
+  w_edge: 0.5
+  use_perceptual: true
+
+distortions:
+  enable_perspective: true
+  enable_blur: true
+  enable_color: true
+  enable_noise: true
+  enable_jpeg: true
+  enable_moire: true
+  simple_moire: false
+  perspective_max_jitter: 0.08
+  blur_max_sigma: 1.4
+  jpeg_min_quality: 50
+  jpeg_max_quality: 95
+  noise_max_std: 0.035
+  moire_max_amp: 0.06
+
+gan:
+  use_gan: true
+  adv_weight: 0.005
+  disc_lr: 2.0e-4
+  gan_start_epoch: 3
+  use_srm: true
+
+training:
+  epochs: 30
+  batch_size: 16
+  lr: 3.0e-4
+  weight_decay: 1.0e-5
+  amp: true
+  curriculum_warmup_epochs: 3
+  curriculum_ramp_epochs: 15
+  num_workers: 2

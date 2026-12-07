@@ -58,6 +58,15 @@ class DistortionConfig:
 
 
 @dataclass
+class GANConfig:
+    use_gan: bool = False
+    adv_weight: float = 0.005
+    disc_lr: float = 2.0e-4
+    gan_start_epoch: int = 3
+    use_srm: bool = True
+
+
+@dataclass
 class TrainingConfig:
     epochs: int = 30
     batch_size: int = 16
@@ -84,6 +93,7 @@ class ProjectConfig:
     model: ModelConfig = field(default_factory=ModelConfig)
     loss: LossConfig = field(default_factory=LossConfig)
     distortions: DistortionConfig = field(default_factory=DistortionConfig)
+    gan: GANConfig = field(default_factory=GANConfig)
     training: TrainingConfig = field(default_factory=TrainingConfig)
 
     def to_dict(self) -> dict[str, Any]:
@@ -117,6 +127,7 @@ def load_config(path: str | Path) -> ProjectConfig:
         model=_merge_dataclass(ModelConfig, raw.get("model")),
         loss=_merge_dataclass(LossConfig, raw.get("loss")),
         distortions=_merge_dataclass(DistortionConfig, raw.get("distortions")),
+        gan=_merge_dataclass(GANConfig, raw.get("gan")),
         training=_merge_dataclass(TrainingConfig, raw.get("training")),
     )
 
@@ -145,6 +156,10 @@ def apply_ablation_preset(
         cfg.use_ecc = bool(p["use_ecc"])
     if "use_tiling" in p:
         cfg.use_tiling = bool(p["use_tiling"])
+    if "use_gan" in p:
+        cfg.gan.use_gan = bool(p["use_gan"])
+    if "use_srm" in p:
+        cfg.gan.use_srm = bool(p["use_srm"])
     return cfg
 
 
