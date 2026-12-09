@@ -177,6 +177,7 @@ def run_training(
 
     start_epoch = 0
     best_score = -1.0
+    best_intensity = -1.0
     cur_intensity = 0.0
     cur_img_scale = 0.02
     history: list[dict[str, Any]] = []
@@ -195,12 +196,14 @@ def run_training(
                 disc_opt.load_state_dict(ckpt["disc_optimizer"])
             start_epoch = int(ckpt["epoch"]) + 1
             best_score = float(ckpt.get("best_score", -1.0))
+            best_intensity = float(ckpt.get("best_intensity", -1.0))
             cur_intensity = float(ckpt.get("cur_intensity", cur_intensity))
             cur_img_scale = float(ckpt.get("cur_img_scale", cur_img_scale))
         except RuntimeError as exc:
             print(f"[Resume Warning] Incompatible checkpoint ignored ({exc}); starting fresh.", flush=True)
             start_epoch = 0
             best_score = -1.0
+            best_intensity = -1.0
             cur_intensity = 0.0
             cur_img_scale = 0.02
 
@@ -312,19 +315,26 @@ def run_training(
                 write_header = False
             writer.writerow(row)
 
-        # Selection score balances bit accuracy and visual invisibility (PSNR >= 38 dB)
+        # Selection score balances bit accuracy and visual invisibility (PSNR >= 38 dB),
+        # prioritized strictly by highest reached curriculum distortion tier.
         score = (
             val_metrics["val_bit_acc"]
             - 0.02 * max(0.0, 38.0 - val_metrics["val_psnr"])
             + 0.002 * min(45.0, val_metrics["val_psnr"])
         )
+        is_best = (round(intensity, 3), score) >= (round(best_intensity, 3), best_score)
+        if is_best:
+            best_intensity = intensity
+            best_score = score
+
         ckpt_payload: dict[str, Any] = {
             "epoch": epoch,
             "model": system.state_dict(),
             "optimizer": optimizer.state_dict(),
             "scheduler": scheduler.state_dict(),
             "scaler": scaler.state_dict(),
-            "best_score": max(best_score, score),
+            "best_score": best_score,
+            "best_intensity": best_intensity,
             "cur_intensity": cur_intensity,
             "cur_img_scale": cur_img_scale,
             "config": cfg.to_dict(),
@@ -334,8 +344,7 @@ def run_training(
             ckpt_payload["discriminator"] = disc.state_dict()
             ckpt_payload["disc_optimizer"] = disc_opt.state_dict()
         torch.save(ckpt_payload, out_dir / "latest.pt")
-        if score >= best_score:
-            best_score = score
+        if is_best:
             torch.save(ckpt_payload, out_dir / "best.pt")
 
         print(

@@ -17,7 +17,8 @@
     {"id": "training", "path": "src/forensic_watermark/training/", "layer": "training"},
     {"id": "server", "path": "src/forensic_watermark/server/", "layer": "server"},
     {"id": "notebooks", "path": "notebooks/", "layer": "experiments"},
-    {"id": "tests", "path": "tests/", "layer": "verification"}
+    {"id": "tests", "path": "tests/", "layer": "verification"},
+    {"id": "stress_suite", "path": "scripts/run_stress_suite.py", "layer": "evaluation"}
   ],
   "edges": [
     {"from": "config", "to": "models_neural"},
@@ -51,22 +52,37 @@
     "meta_classifier_scaling": "StandardScaler fit strictly on X_train inside sklearn Pipeline"
   },
   "verified_metrics": {
-    "pytest": "29 passed in 90.43s",
+    "pytest": "32 passed in 104.10s",
     "colab_t4_40ep_peak_epoch32": {
       "val_bit_acc": 0.98047,
       "val_word_recovery": 0.93812,
       "val_psnr_db": 40.163,
       "val_ssim": 0.99439
     },
-    "onnx_cpu_24tiles_encode_ms": 867.63,
-    "onnx_cpu_24tiles_decode_ms": 688.35,
-    "onnx_full_page_psnr_db": 44.639,
-    "onnx_full_page_ssim": 0.99866,
-    "eval_trained_doc_residual": {
-      "psnr_db": 43.576,
-      "ssim": 0.9996,
+    "epoch39_onnx_export_cpu": {
+      "cpu_encode_ms": 384.86,
+      "cpu_decode_ms": 61.80,
+      "encoder_max_abs_diff": 5.96e-08,
+      "decoder_max_abs_diff": 8.58e-06
+    },
+    "eval_epoch39_doc_residual": {
+      "psnr_db": 40.277,
+      "ssim": 0.9948,
+      "bit_acc_int_0_25": 0.9992,
+      "bit_acc_int_0_50": 0.9985,
+      "bit_acc_int_0_75": 0.9925,
+      "bit_acc_int_1_00": 0.9771,
       "crop_50pct_recovery": 1.0,
       "fpr_1000_clean": 0
+    },
+    "stress_suite_12_attacks_onnx": {
+      "pages_per_attack": 8,
+      "avg_recovery_rate": 1.0,
+      "min_recovery_rate": 1.0,
+      "ci95": [1.0, 1.0],
+      "full_page_encode_ms": 720.77,
+      "full_page_psnr_db": 39.239,
+      "full_page_ssim": 0.99042
     },
     "meta_verifier_dwt_dct_best": {
       "model": "ExtraTrees",
@@ -78,16 +94,19 @@
       "ci95": [0.9167, 1.0],
       "multiclass_f1_macro": 0.9778
     },
-    "meta_verifier_onnx_best": {
-      "model": "HistGradientBoosting",
-      "f1": 0.9504,
-      "roc_auc": 0.9892,
-      "pr_auc": 0.9918,
-      "slice_f1_min": 0.8571,
-      "slice_f1_avg": 0.9478,
-      "slice_f1_max": 1.0,
-      "ci95": [0.9013, 0.9815],
-      "random_forest_multiclass_f1_macro": 0.8538
+    "meta_verifier_onnx_epoch39_all7": {
+      "binary_f1_all_models": 1.0,
+      "roc_auc_all_models": 1.0,
+      "slice_f1_min_all_models": 1.0,
+      "mlp_multiclass_accuracy": 0.9028,
+      "mlp_multiclass_f1_macro": 0.8114
+    },
+    "h3_dryrun_epoch39": {
+      "test_bit_accuracy": 1.0,
+      "test_word_recovery": 1.0,
+      "test_page_recovery": 1.0,
+      "cpu_encode_ms": 385.69,
+      "cpu_decode_ms": 77.07
     }
   }
 }

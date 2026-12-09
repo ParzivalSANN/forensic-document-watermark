@@ -16,7 +16,7 @@ from sklearn.metrics import f1_score, precision_score, recall_score
 import torch
 
 from ..coding.payload import decode_session_payload, encode_session_payload
-from ..config import ProjectConfig, seed_everything
+from ..config import ProjectConfig, config_from_dict, load_config, seed_everything
 from ..data.synthetic_docs import SyntheticDocumentGenerator
 from ..models.baselines.dwt_dct import DWTDCTWatermark
 from ..models.distortions import ScreenCameraDistortionLayer
@@ -172,12 +172,27 @@ def evaluate_robustness_curve(
     msgs_np = np.stack([encode_session_payload(s) for s in sids], axis=0)
     msgs_t = torch.from_numpy(msgs_np.astype(np.float32)).to(device)
 
-    distortion = ScreenCameraDistortionLayer().to(device)
+    ckpt = None
+    system = None
+    cfg = None
+    if checkpoint_path is not None and Path(checkpoint_path).is_file():
+        ckpt = torch.load(checkpoint_path, map_location=device, weights_only=False)
+        cfg = config_from_dict(ckpt.get("config") or {})
+        system = build_watermark_system(cfg).to(device)
+        system.load_state_dict(ckpt["model"])
+        system.eval()
+        distortion = system.distortion
+    else:
+        default_cfg_path = Path("configs/default.yaml")
+        base_cfg = load_config(default_cfg_path) if default_cfg_path.is_file() else ProjectConfig()
+        distortion = build_watermark_system(base_cfg).distortion.to(device)
+        distortion.eval()
+
     intensities = [0.0, 0.25, 0.5, 0.75, 1.0]
 
     results: dict[str, dict] = {}
 
-    # 1. Classical DWT-DCT baseline
+    # 1. Classical DWT-DCT baseline (evaluated under identical channel distortion config)
     dwt = DWTDCTWatermark()
     dwt_wm_u8 = np.stack([dwt.encode_tile(clean_u8[i], msgs_np[i]) for i in range(len(clean_u8))], axis=0)
     dwt_wm_t = torch.from_numpy(dwt_wm_u8.astype(np.float32) / 255.0).permute(0, 3, 1, 2).to(device)
@@ -199,22 +214,7 @@ def evaluate_robustness_curve(
     }
 
     # 2. Neural checkpoint if provided
-    if checkpoint_path is not None and Path(checkpoint_path).is_file():
-        ckpt = torch.load(checkpoint_path, map_location=device, weights_only=False)
-        cfg_dict = ckpt.get("config") or {}
-        cfg = ProjectConfig(
-            arch=cfg_dict.get("arch", "doc_residual"),
-            tile_size=int(cfg_dict.get("tile_size", 256)),
-            message_bits=int(cfg_dict.get("message_bits", 96)),
-        )
-        if "model" in cfg_dict:
-            for k, v in cfg_dict["model"].items():
-                if hasattr(cfg.model, k):
-                    setattr(cfg.model, k, v)
-        system = build_watermark_system(cfg).to(device)
-        system.load_state_dict(ckpt["model"])
-        system.eval()
-
+    if system is not None and cfg is not None:
         with torch.no_grad():
             wm_chunks = [
                 system.encoder(clean_t[i : i + 32], msgs_t[i : i + 32])

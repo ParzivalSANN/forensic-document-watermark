@@ -76,8 +76,25 @@ def validate_device_splits(records: Iterable[RealCaptureRecord]) -> None:
         )
 
 
+def load_rectified_capture_rgb(
+    img_path: str | Path,
+    corners: list[list[float]] | None = None,
+    rectified_size: tuple[int, int] = (1024, 1536),
+) -> np.ndarray:
+    """Load a captured photo as uint8 RGB and rectify/resize it to canonical page size."""
+    rgb = np.asarray(Image.open(img_path).convert("RGB"), dtype=np.uint8)
+    if corners is not None:
+        return rectify_document(rgb, corners, output_size=rectified_size)
+    if rgb.shape[1] != rectified_size[0] or rgb.shape[0] != rectified_size[1]:
+        return np.asarray(
+            Image.fromarray(rgb).resize(rectified_size, Image.Resampling.BICUBIC),
+            dtype=np.uint8,
+        )
+    return rgb
+
+
 class RealCaptureTileDataset(Dataset):
-    """Tiles rectified real screen-camera photos into 256x256 blocks for decoder fine-tuning."""
+    """Tiles rectified real screen-camera photos into 256x256 blocks with in-memory page caching."""
 
     def __init__(
         self,
@@ -89,6 +106,7 @@ class RealCaptureTileDataset(Dataset):
         validate_device_splits(records)
         self.tile_size = tile_size
         self.rectified_size = rectified_size
+        self._page_cache: dict[tuple[str, tuple[tuple[float, float], ...] | None], np.ndarray] = {}
         self.samples: list[tuple[Path, int, list[list[float]] | None, int, int]] = []
 
         filtered = [r for r in records if r.split == split]
@@ -105,16 +123,22 @@ class RealCaptureTileDataset(Dataset):
     def __len__(self) -> int:
         return len(self.samples)
 
+    def _get_page(self, img_path: Path, corners: list[list[float]] | None) -> np.ndarray:
+        corners_key = (
+            tuple((float(pt[0]), float(pt[1])) for pt in corners)
+            if corners is not None
+            else None
+        )
+        key = (str(img_path), corners_key)
+        cached = self._page_cache.get(key)
+        if cached is None:
+            cached = load_rectified_capture_rgb(img_path, corners=corners, rectified_size=self.rectified_size)
+            self._page_cache[key] = cached
+        return cached
+
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor, int]:
         img_path, session_id, corners, r_idx, c_idx = self.samples[idx]
-        rgb = np.asarray(Image.open(img_path).convert("RGB"), dtype=np.uint8)
-        if corners is not None:
-            rgb = rectify_document(rgb, corners, output_size=self.rectified_size)
-        elif rgb.shape[1] != self.rectified_size[0] or rgb.shape[0] != self.rectified_size[1]:
-            rgb = np.asarray(
-                Image.fromarray(rgb).resize(self.rectified_size, Image.Resampling.BICUBIC),
-                dtype=np.uint8,
-            )
+        rgb = self._get_page(img_path, corners)
 
         y0 = r_idx * self.tile_size
         x0 = c_idx * self.tile_size

@@ -3,7 +3,7 @@ presets:
     arch: "doc_residual"
     enable_moire: true
     use_perceptual: true
-    bg_mask: 2.0
+    bg_mask: 40.0
     use_ecc: true
     use_tiling: true
 
@@ -11,7 +11,7 @@ presets:
     arch: "doc_residual"
     enable_moire: false
     use_perceptual: true
-    bg_mask: 2.0
+    bg_mask: 40.0
     use_ecc: true
     use_tiling: true
 
@@ -19,7 +19,7 @@ presets:
     arch: "doc_residual"
     enable_moire: true
     use_perceptual: false
-    bg_mask: 2.0
+    bg_mask: 40.0
     use_ecc: true
     use_tiling: true
 
@@ -35,7 +35,7 @@ presets:
     arch: "doc_residual"
     enable_moire: true
     use_perceptual: true
-    bg_mask: 2.0
+    bg_mask: 40.0
     use_ecc: false
     use_tiling: true
 
@@ -43,7 +43,7 @@ presets:
     arch: "doc_residual"
     enable_moire: true
     use_perceptual: true
-    bg_mask: 2.0
+    bg_mask: 40.0
     use_ecc: true
     use_tiling: false
 
@@ -59,7 +59,7 @@ presets:
     arch: "doc_residual"
     enable_moire: true
     use_perceptual: true
-    bg_mask: 2.0
+    bg_mask: 40.0
     use_ecc: true
     use_tiling: true
     use_gan: true

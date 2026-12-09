@@ -114,11 +114,9 @@ def _merge_dataclass(dc_cls: type, data: dict[str, Any] | None) -> Any:
     return dc_cls(**filtered)
 
 
-def load_config(path: str | Path) -> ProjectConfig:
-    """Load a ProjectConfig from a YAML file."""
-    with open(path, "r", encoding="utf-8") as f:
-        raw = yaml.safe_load(f) or {}
-
+def config_from_dict(raw: dict[str, Any] | None) -> ProjectConfig:
+    """Reconstruct a full ProjectConfig (including nested sections) from a dictionary."""
+    raw = raw or {}
     return ProjectConfig(
         seed=int(raw.get("seed", 42)),
         arch=str(raw.get("arch", "doc_residual")),
@@ -136,6 +134,13 @@ def load_config(path: str | Path) -> ProjectConfig:
         gan=_merge_dataclass(GANConfig, raw.get("gan")),
         training=_merge_dataclass(TrainingConfig, raw.get("training")),
     )
+
+
+def load_config(path: str | Path) -> ProjectConfig:
+    """Load a ProjectConfig from a YAML file."""
+    with open(path, "r", encoding="utf-8") as f:
+        raw = yaml.safe_load(f) or {}
+    return config_from_dict(raw)
 
 
 def apply_ablation_preset(

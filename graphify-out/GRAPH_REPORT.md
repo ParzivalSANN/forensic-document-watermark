@@ -115,9 +115,18 @@ flowchart LR
     - `RandomForest`: **F1 = 0.9496**, **ROC-AUC = 0.9747**, **Multiclass Macro F1 = 0.8538**
     - `MLP`: **F1 = 0.9437**, **ROC-AUC = 0.9863** | `LogisticRegression`: **F1 = 0.9420** | `ExtraTrees`: **F1 = 0.9412** | `SVM_RBF`: **F1 = 0.9333** | `KNN`: **F1 = 0.9197**
   - Verified **`29 / 29` tests passing (`pytest -v` in `90.43s`)**.
+- [x] **Step 9 — `best.pt` Curriculum-Tier Fix, Epoch 39 ONNX Re-Export, 12-Attack Stress Suite, H3 & Ablation Upgrade**
+  - Discovered & fixed `train.py` curriculum checkpoint bug where Epoch 2 (`intensity=0.08`) beat Epoch 39 (`intensity=1.0`) in raw `best_score`; updated selection to `(round(intensity, 3), score) >= (round(best_intensity, 3), best_score)` (`best_intensity` tracked & persisted).
+  - Re-exported true hardened Epoch 39 weights (`checkpoints/colab_v1/latest.pt`) to `models/onnx/` (`encoder_max_abs_diff=5.96e-08`, `decoder_max_abs_diff=8.58e-06`, 24-tile CPU **`encode=384.86 ms`**, **`decode=61.80 ms`**).
+  - Unified config restoration via `config_from_dict` in `config.py` (restoring nested `cfg.model` & `cfg.distortions` in `evaluate.py` and `finetune.py`) and aligned `configs/ablations.yaml` (`bg_mask: 40.0`).
+  - Re-ran apples-to-apples `evaluate.py` on Epoch 39 `latest.pt` (`runs/eval_trained/evaluation_results.json`): `doc_residual` **`PSNR = 40.277 dB`**, **`SSIM = 0.9948`**, **`50% crop = 10/10 (100%)`**, **`FPR = 0 / 1,000`**, Bit Accuracy curve: `0.00 -> 99.98%`, `0.25 -> 99.92%`, `0.50 -> 99.85%` (F1 `0.9983`), `0.75 -> 99.25%` (F1 `0.9911`), **`1.00 -> 97.71%`** (F1 `0.9727`, vs `dwt_dct` `50.63%`).
+  - Built & ran 12-attack stress suite (`scripts/run_stress_suite.py` -> `runs/academic_report/`, `8` held-out pages per attack): Neural ONNX achieved **`100.0%` (`8/8`) recovery across all 12 channels** (`clean`, `jpeg_q90`, `jpeg_q70`, `jpeg_q50`, `gaussian_blur`, `night_light_tint`, `whatsapp_resample`, `monitor_glare_shadow`, `perspective_4corner_rectify`, `crop_50pct_phase_search`, `exam_annotations_redaction`, `bad_photo_180_deep_scan`; `PSNR=39.239 dB`, `SSIM=0.99042`, `encode=720.77 ms`), generating `training_curves.png`, `per_attack_stress_comparison.png`, and `academic_results_summary.md`.
+  - Re-ran 7-Model Forensic Meta-Verifier on Epoch 39 ONNX (`runs/academic_onnx/meta_benchmark_results.json`, `288` train / `144` test): **all 7 classifiers achieved `Binary F1 = 1.0000`, `ROC-AUC = 1.0000`, `PR-AUC = 1.0000`, `Slice F1 min/avg/max = 1.0000`, `95% CI = [1.0, 1.0]`** (`MLP` 5-class: `accuracy = 90.28%`, `macro F1 = 0.8114`).
+  - Upgraded `real_captures.py` (rectified page cache + `load_rectified_capture_rgb`), `finetune.py` (`test_page_recovery` + `--export-onnx-dir`), and `notebooks/02_experiments_ablations_eval.ipynb` (full runnable Colab T4 GAN/HiDDeN/Ablation + H3 cells); verified H3 1-epoch dry-run on `latest.pt` (`test_page_recovery=1.0`, `cpu_encode_ms=385.69`, `cpu_decode_ms=77.07`).
+  - Verified **`32 / 32` tests passing (`pytest -v` in `104.10s`)** including `tests/test_finetune_h3_pipeline.py`.
 
 ## 5. Pending Next Milestones
 
-- [x] Finish active Colab T4 GPU baseline training (`configs/default.yaml`, 40 epochs) and copy `encoder.onnx` / `decoder.onnx` into `models/onnx/`.
-- [ ] Run comparative `configs/gan_srm.yaml` (`with_gan_srm`) and `hidden_baseline` + ablation runs in Colab (`02_experiments_ablations_eval.ipynb`).
-- [ ] Collect `>= 300` real screen-camera photos (H3) via Web UI Tab 4 and fine-tune decoder with `finetune.py` (`>= 80%` on held-out phone).
+- [x] Finish active Colab T4 GPU baseline training (`configs/default.yaml`, 40 epochs) and deploy Epoch 39 ONNX into `models/onnx/`.
+- [ ] Run comparative `configs/gan_srm.yaml` (`with_gan_srm`) and `hidden_baseline` + ablation runs on Colab T4 (`02_experiments_ablations_eval.ipynb`).
+- [ ] Collect `>= 300` real screen-camera photos (H3) via Web UI Tab 4 and run `finetune.py` (`>= 80%` held-out phone recovery).
