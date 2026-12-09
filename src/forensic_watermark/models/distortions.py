@@ -440,24 +440,39 @@ class ScreenCameraDistortionLayer(nn.Module):
         if scale <= 0.0:
             return x
 
+        num_enabled = sum(
+            [
+                self.enable_annotation,
+                self.enable_perspective,
+                self.enable_moire,
+                self.enable_glare,
+                self.enable_color,
+                self.enable_blur,
+                self.enable_noise,
+                self.enable_resample,
+                self.enable_jpeg,
+            ]
+        )
+        stochastic = self.training and num_enabled >= 4
+
         out = x
         if self.enable_annotation:
             out = self._apply_post_watermark_annotations(out, scale)
-        if self.enable_perspective:
+        if self.enable_perspective and (not stochastic or torch.rand(()).item() < 0.65):
             out = self._apply_perspective(out, scale)
-        if self.enable_moire:
+        if self.enable_moire and (not stochastic or torch.rand(()).item() < 0.65):
             out = self._apply_moire(out, scale)
         if self.enable_glare:
             out = self._apply_glare_and_shadow(out, scale)
         if self.enable_color:
             out = self._apply_color_illumination(out, scale)
-        if self.enable_blur:
+        if self.enable_blur and (not stochastic or torch.rand(()).item() < 0.75):
             out = self._apply_blur(out, scale)
         if self.enable_noise:
             out = self._apply_noise(out, scale)
-        if self.enable_resample:
+        if self.enable_resample and (not stochastic or torch.rand(()).item() < 0.60):
             out = self._apply_resampling(out, scale)
-        if self.enable_jpeg:
+        if self.enable_jpeg and (not stochastic or torch.rand(()).item() < 0.80):
             b = out.shape[0]
             q_low = max(float(self.jpeg_min_quality), float(self.jpeg_max_quality) - (self.jpeg_max_quality - self.jpeg_min_quality) * scale)
             qualities = q_low + torch.rand(b, device=out.device, dtype=torch.float32) * (float(self.jpeg_max_quality) - q_low)

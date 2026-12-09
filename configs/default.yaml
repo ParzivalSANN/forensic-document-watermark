@@ -21,7 +21,7 @@ model:
   hidden_channels: 48
 
 loss:
-  bce: 1.0
+  bce: 2.0
   mse: 1.5
   perceptual: 0.5
   bg_mask: 2.0
@@ -37,7 +37,7 @@ distortions:
   enable_jpeg: true
   enable_moire: true
   simple_moire: false
-  perspective_max_jitter: 0.08
+  perspective_max_jitter: 0.045
   blur_max_sigma: 1.4
   jpeg_min_quality: 50
   jpeg_max_quality: 95
@@ -46,8 +46,8 @@ distortions:
 
 training:
   epochs: 30
-  batch_size: 16
-  lr: 3.0e-4
+  batch_size: 32
+  lr: 5.0e-4
   weight_decay: 1.0e-5
   amp: true
   curriculum_warmup_epochs: 3

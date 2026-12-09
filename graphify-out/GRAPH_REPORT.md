@@ -34,7 +34,7 @@ flowchart LR
 | Data (H1/H3) | `src/forensic_watermark/data/synthetic_docs.py` | `_SPLIT_POOLS`, `SyntheticDocumentGenerator`, `SyntheticDocBlockDataset` | Off-white `[242,250]` doc generator with disjoint train/val/test content & font pools |
 | Data (H3) | `src/forensic_watermark/data/real_captures.py` | `RealCaptureRecord`, `validate_device_splits`, `RealCaptureTileDataset` | Real phone capture manifest loader; blocks train/test device overlap |
 | Models (H1) | `src/forensic_watermark/models/encoder.py` | `DocumentWatermarkEncoder`, `UNetWatermarkEncoder` | Primary residual multi-scale encoder & Plan-B StegaStamp U-Net |
-| Models (H1) | `src/forensic_watermark/models/decoder.py` | `DocumentWatermarkDecoder` | 5-stage strided CNN + dual global pooling -> 96 logits |
+| Models (H1) | `src/forensic_watermark/models/decoder.py` | `DocumentWatermarkDecoder` | 5-stage strided CNN + spatial `4×4` (`48ch`) + global pooling (`896` dims) -> `256` -> 96 logits |
 | Models (H1) | `src/forensic_watermark/models/distortions.py` | `DiffJPEG`, `ScreenCameraDistortionLayer` | Differentiable annotations (`enable_annotation`), WhatsApp resampling (`enable_resample`), glare/shadow (`enable_glare`), Night Light tint, perspective, blur, noise, DiffJPEG, moiré |
 | Models (GAN) | `src/forensic_watermark/models/discriminator.py` | `SRMHighPassFilter`, `PatchGANDiscriminator` | 3-kernel RGB SRM steganalysis filters + spectral-norm PatchGAN |
 | Models (H1) | `src/forensic_watermark/models/losses.py` | `PerceptualLoss`, `WatermarkLoss` | BCE + MSE + VGG16 perceptual + Sobel off-white background mask loss |
@@ -70,7 +70,7 @@ flowchart LR
   - Verified `21 / 21` tests passing (`pytest -v` in `51.12s`): CRC-16, BCH(96,40,t=9) 0–9 bit error correction, 2,000 random unwatermarked vectors with `0` false positives, finite gradients for `doc_residual` / `unet` / `hidden` + all 6 distortion sub-layers + `SRMHighPassFilter` / `PatchGANDiscriminator`, 50% crop recovery, 4-corner perspective roundtrip, FastAPI SHA-256 + SQLite custody roundtrip.
 - [x] **Step 2 — ONNX CPU Speed & Parity Verification**
   - PyTorch–ONNX max abs diff: Encoder `5.96e-08`, Decoder `9.69e-08`.
-  - 24-tile (`1024×1536`) CPU latency: Encode `903.32 ms` (< `1500 ms` H4 target), Decode `222.67 ms` (< `2000 ms` H4 target).
+  - 24-tile (`1024×1536`) CPU latency (updated spatial decoder): Encode `855.30 ms` (< `1500 ms` H4 target), Decode `211.16 ms` (< `2000 ms` H4 target), max abs diff `1.49e-08`.
 - [x] **Step 3 — GitHub Repository & Colab 1-Click Pipeline**
   - Repo: `https://github.com/ParzivalSANN/forensic-document-watermark` (`main` branch, public).
   - Colab notebooks auto-clone repo, mount Google Drive, persist checkpoints & ONNX exports (`DRIVE_DIR/onnx/`).
@@ -95,7 +95,10 @@ flowchart LR
   - Added WhatsApp/Telegram resolution resampling (`enable_resample`), monitor specular glare/shadow (`enable_glare`), and Night Light color-temperature tint to `ScreenCameraDistortionLayer`.
   - Built `scanner.py` (`assess_capture_quality`, `normalize_paper_white_balance`, `normalize_illumination`, `apply_unsharp_deblur`, `apply_clahe_luma`, `shift_image`, `adaptive_deep_scan`) with zero extra latency on clean Pass 0 and ordered fallback recovery on poor photos (including 180° rotation and micro-shifts).
   - Integrated `enable_deep_scan` & `capture_quality` telemetry into FastAPI, HTML custody report, and Web UI Tab 2.
-  - Verified **`29 / 29` tests passing (`pytest -v` in `88.62s`)**.
+  - Verified **`29 / 29` tests passing (`pytest -v` in `93.43s`)**.
+- [x] **Step 7 — Convergence Upgrades (Spatial Decoder Head + Image-Loss Ramp + Stochastic Distortion Gating)**
+  - Upgraded `DocumentWatermarkDecoder` with `4×4` spatial pooling (`896` dims), `WatermarkLoss` with dynamic `image_loss_scale` warmup ramp, `ScreenCameraDistortionLayer` with stochastic training gating (`p=0.60..0.80`), `configs/*.yaml` (`bce: 2.0`, `lr: 5e-4`, `batch_size: 32`, `perspective_max_jitter: 0.045`), and graceful incompatible-checkpoint handling on `--resume`.
+  - Verified `29 / 29` tests passing and ONNX 24-tile CPU latency (`855.30 ms` encode / `211.16 ms` decode).
 
 ## 5. Pending Next Milestones
 

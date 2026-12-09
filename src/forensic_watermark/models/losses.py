@@ -81,6 +81,7 @@ class WatermarkLoss(nn.Module):
         target_bits: torch.Tensor,
         watermarked_img: torch.Tensor,
         original_img: torch.Tensor,
+        image_loss_scale: float = 1.0,
     ) -> tuple[torch.Tensor, dict[str, float]]:
         msg_loss = self.bce(logits.float(), target_bits.float())
         mse_loss = F.mse_loss(watermarked_img.float(), original_img.float())
@@ -96,12 +97,12 @@ class WatermarkLoss(nn.Module):
         else:
             perc_loss = torch.zeros((), device=logits.device, dtype=torch.float32)
 
-        total = (
-            self.bce_weight * msg_loss
-            + self.mse_weight * mse_loss
+        img_term = (
+            self.mse_weight * mse_loss
             + self.bg_mask_weight * bg_mask_loss
             + self.perceptual_weight * perc_loss
         )
+        total = self.bce_weight * msg_loss + float(image_loss_scale) * img_term
         metrics = {
             "loss_total": float(total.detach().item()),
             "loss_bce": float(msg_loss.detach().item()),

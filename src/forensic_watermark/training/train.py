@@ -180,18 +180,23 @@ def run_training(
     history: list[dict[str, Any]] = []
 
     if resume_path is not None and Path(resume_path).is_file():
-        ckpt = torch.load(resume_path, map_location=device, weights_only=False)
-        system.load_state_dict(ckpt["model"])
-        optimizer.load_state_dict(ckpt["optimizer"])
-        scheduler.load_state_dict(ckpt["scheduler"])
-        if "scaler" in ckpt and use_amp:
-            scaler.load_state_dict(ckpt["scaler"])
-        if disc is not None and "discriminator" in ckpt:
-            disc.load_state_dict(ckpt["discriminator"])
-        if disc_opt is not None and "disc_optimizer" in ckpt:
-            disc_opt.load_state_dict(ckpt["disc_optimizer"])
-        start_epoch = int(ckpt["epoch"]) + 1
-        best_score = float(ckpt.get("best_score", -1.0))
+        try:
+            ckpt = torch.load(resume_path, map_location=device, weights_only=False)
+            system.load_state_dict(ckpt["model"])
+            optimizer.load_state_dict(ckpt["optimizer"])
+            scheduler.load_state_dict(ckpt["scheduler"])
+            if "scaler" in ckpt and use_amp:
+                scaler.load_state_dict(ckpt["scaler"])
+            if disc is not None and "discriminator" in ckpt:
+                disc.load_state_dict(ckpt["discriminator"])
+            if disc_opt is not None and "disc_optimizer" in ckpt:
+                disc_opt.load_state_dict(ckpt["disc_optimizer"])
+            start_epoch = int(ckpt["epoch"]) + 1
+            best_score = float(ckpt.get("best_score", -1.0))
+        except RuntimeError as exc:
+            print(f"[Resume Warning] Incompatible checkpoint ignored ({exc}); starting fresh.", flush=True)
+            start_epoch = 0
+            best_score = -1.0
 
     csv_path = out_dir / "metrics.csv"
     write_header = not csv_path.exists() or start_epoch == 0
@@ -211,6 +216,7 @@ def run_training(
             cfg.training.curriculum_warmup_epochs,
             cfg.training.curriculum_ramp_epochs,
         )
+        img_loss_scale = min(1.0, 0.15 + 0.85 * (epoch / float(max(1, cfg.training.curriculum_warmup_epochs))))
         system.train()
         if disc is not None:
             disc.train()
@@ -245,7 +251,7 @@ def run_training(
             optimizer.zero_grad(set_to_none=True)
             with torch.amp.autocast("cuda", enabled=use_amp):
                 wm, _, logits = system(images, msgs, distortion_intensity=intensity, apply_distortion=True)
-                loss, _ = criterion(logits, msgs, wm, images)
+                loss, _ = criterion(logits, msgs, wm, images, image_loss_scale=img_loss_scale)
                 if gan_active and disc is not None:
                     pred_fake_for_g = disc(wm)
                     g_adv = bce_adv(pred_fake_for_g, torch.ones_like(pred_fake_for_g))
@@ -294,8 +300,12 @@ def run_training(
                 write_header = False
             writer.writerow(row)
 
-        # Selection score balances bit accuracy and visual invisibility
-        score = val_metrics["val_bit_acc"] + 0.01 * min(45.0, val_metrics["val_psnr"])
+        # Selection score balances bit accuracy and visual invisibility (PSNR >= 38 dB)
+        score = (
+            val_metrics["val_bit_acc"]
+            - 0.02 * max(0.0, 38.0 - val_metrics["val_psnr"])
+            + 0.002 * min(45.0, val_metrics["val_psnr"])
+        )
         ckpt_payload: dict[str, Any] = {
             "epoch": epoch,
             "model": system.state_dict(),

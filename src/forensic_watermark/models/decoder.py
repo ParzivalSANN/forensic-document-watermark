@@ -34,18 +34,19 @@ class DocumentWatermarkDecoder(nn.Module):
             ConvBNReLU(c5, c6, 3, stride=2),   # 8x8
             ResidualBlock(c6),
         )
+        self.spatial_reduce = ConvBNReLU(c6, 48, 1, stride=1, padding=0)
+        self.spatial_pool = nn.AdaptiveAvgPool2d((4, 4))
         self.avg_pool = nn.AdaptiveAvgPool2d(1)
-        self.max_pool = nn.AdaptiveMaxPool2d(1)
         self.classifier = nn.Sequential(
-            nn.Linear(c6 * 2, 192),
+            nn.Linear(48 * 16 + c6, 256),
             nn.ReLU(inplace=True),
             nn.Dropout(p=0.1),
-            nn.Linear(192, message_bits),
+            nn.Linear(256, message_bits),
         )
 
     def forward(self, image: torch.Tensor) -> torch.Tensor:
         """Predict raw logits [B, 96] from image [B, 3, H, W] in [0, 1]."""
         feat = self.features(image)
+        sp_v = self.spatial_pool(self.spatial_reduce(feat)).flatten(1)
         avg_v = self.avg_pool(feat).flatten(1)
-        max_v = self.max_pool(feat).flatten(1)
-        return self.classifier(torch.cat([avg_v, max_v], dim=1))
+        return self.classifier(torch.cat([sp_v, avg_v], dim=1))
