@@ -18,7 +18,8 @@
     {"id": "server", "path": "src/forensic_watermark/server/", "layer": "server"},
     {"id": "notebooks", "path": "notebooks/", "layer": "experiments"},
     {"id": "tests", "path": "tests/", "layer": "verification"},
-    {"id": "stress_suite", "path": "scripts/run_stress_suite.py", "layer": "evaluation"}
+    {"id": "stress_suite", "path": "scripts/run_stress_suite.py", "layer": "evaluation"},
+    {"id": "leakage_ood_audit", "path": "scripts/run_leakage_and_ood_audit.py", "layer": "audit"}
   ],
   "edges": [
     {"from": "config", "to": "models_neural"},
@@ -107,6 +108,22 @@
       "test_page_recovery": 1.0,
       "cpu_encode_ms": 385.69,
       "cpu_decode_ms": 77.07
+    },
+    "leakage_and_ood_audit": {
+      "text_font_sha256_leakage": 0,
+      "iid_random_96bit_pdf_blur_q60_acc": 0.9935,
+      "external_550_tiles_fpr": 0,
+      "external_hard_ood_bit_acc": {
+        "real_proposal_pdf": 0.9003,
+        "real_screenshots": 0.8257,
+        "natural_photos_sklearn": 0.7582,
+        "scientific_charts_png": 0.8284,
+        "dark_and_aged_docs": 0.8482
+      },
+      "arbitrary_unaligned_50pct_crop_recovery": 0.0,
+      "meta_verifier_hard_ood_f1_range": [0.0, 0.2857],
+      "breaking_jpeg_q20_bit_acc": 0.7301,
+      "breaking_unrectified_rot_5deg_recovery": 0.0
     }
   }
 }

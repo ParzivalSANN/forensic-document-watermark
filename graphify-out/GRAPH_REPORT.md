@@ -124,6 +124,19 @@ flowchart LR
   - Re-ran 7-Model Forensic Meta-Verifier on Epoch 39 ONNX (`runs/academic_onnx/meta_benchmark_results.json`, `288` train / `144` test): **all 7 classifiers achieved `Binary F1 = 1.0000`, `ROC-AUC = 1.0000`, `PR-AUC = 1.0000`, `Slice F1 min/avg/max = 1.0000`, `95% CI = [1.0, 1.0]`** (`MLP` 5-class: `accuracy = 90.28%`, `macro F1 = 0.8114`).
   - Upgraded `real_captures.py` (rectified page cache + `load_rectified_capture_rgb`), `finetune.py` (`test_page_recovery` + `--export-onnx-dir`), and `notebooks/02_experiments_ablations_eval.ipynb` (full runnable Colab T4 GAN/HiDDeN/Ablation + H3 cells); verified H3 1-epoch dry-run on `latest.pt` (`test_page_recovery=1.0`, `cpu_encode_ms=385.69`, `cpu_decode_ms=77.07`).
   - Verified **`32 / 32` tests passing (`pytest -v` in `104.10s`)** including `tests/test_finetune_h3_pipeline.py`.
+- [x] **Step 10 — Formal Data-Leakage Audit, 5 External Domains & Brutal OOD Breaking-Point Audit (`scripts/run_leakage_and_ood_audit.py`)**
+  - **Leakage Verdict:** Zero train/val/test text or font overlap (`0`), zero 32×32 SHA-256 block duplicates (`min L2 = 1.0`), and i.i.d. uniform random 96-bit payloads (no BCH/CRC structure) reach **`100.00%` clean** and **`99.35%` (Real PDF, Blur+Q60)** — proving no memorization.
+  - **4 Real Evaluation Shortcuts & Breaking Points Uncovered:**
+    1. **Arbitrary Non-Grid-Aligned 50% Crops (`10` random offsets):** **ONNX `0% (0/10)`** & DWT-DCT `0% (0/10)` (earlier `100%` used aligned `(128,128)` offset matching `phase_search`).
+    2. **Meta-Verifier Shortcut + Hard-OOD Collapse:** `all_23` / `no_ecc_19` rely on Stage-1 logit scale/agreement (`wm logit_abs=16.12` vs `clean=1.52`), giving **`1.0000` in-dist F1**, while `pixel_stats_only_5` scores only `0.5152–0.6486` F1. On unseen Hard-OOD (shifted + Q30 + blur 1.8 + noise), Stage-2 thresholds collapse to **`F1 = 0.0000–0.2857` (`Acc = 50–58%`)** despite `RF/ExtraTrees/SVM_RBF/LogReg/MLP hard_ood_auc = 1.0`.
+    3. **5 External Domains (`runs/leakage_ood_audit/audit_results.json`) Realistic Bit Accuracy / Page Recovery:**
+       - `real_proposal_pdf` (5 pages): Clean `100.00%` | Med `99.18% (100%)` | Hard-OOD `90.03% (100%)` (`dwt_dct` Hard-OOD `54.86% / 0%`).
+       - `real_screenshots` (6 dark/UI): Clean `93.72%` | Med `89.98% (100%)` | Hard-OOD **`82.57% (50%)`**.
+       - `natural_photos_sklearn` (`china`, `flower`): Clean **`82.86%` (`PSNR=35.56 dB`, `SSIM=0.9268`)** | Med `80.43% (100%)` | Hard-OOD **`75.82% (50%)`**.
+       - `scientific_charts_png` (3): Clean `98.81%` | Med `95.49%` | Hard-OOD `82.84% (100%)`.
+       - `dark_and_aged_docs` (8): Clean `97.75%` | Med `95.10%` | Hard-OOD `84.82% (100%)`.
+       - External unwatermarked FPR (`550` tiles across all 5 external domains): **`0 / 550`** (`ONNX` & `DWTDCT`).
+    4. **Single-Axis Breaking Points (Real Proposal PDF):** Unrectified rotation **`>= 5° -> 0%`** (`1–2° -> 100%`), Severe JPEG **`Q=20 -> 73.01% (20% page)`** & **`Q=15 -> 57.44% (0%)`** (`Q=30 -> 92.17%`), whereas 24-tile ONNX + soft LLR survives `±25px` corner error (`100%`, `dwt_dct` `0%` at `±10px`) and compound simulated phone capture (`100%`, `dwt_dct` `0%`).
 
 ## 5. Pending Next Milestones
 
