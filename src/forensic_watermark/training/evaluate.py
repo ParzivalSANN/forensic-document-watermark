@@ -45,7 +45,10 @@ def evaluate_false_positive_rate(
                 blocks.append(np.asarray(blk, dtype=np.uint8))
 
     arr = np.stack(blocks, axis=0)
-    logits = block_decoder_fn(arr)
+    logits = np.concatenate(
+        [block_decoder_fn(arr[i : i + 32]) for i in range(0, len(arr), 32)],
+        axis=0,
+    )
     false_positives = 0
     for row in logits:
         res = decode_session_payload((row > 0.0).astype(np.uint8))
@@ -204,30 +207,49 @@ def evaluate_robustness_curve(
             tile_size=int(cfg_dict.get("tile_size", 256)),
             message_bits=int(cfg_dict.get("message_bits", 96)),
         )
+        if "model" in cfg_dict:
+            for k, v in cfg_dict["model"].items():
+                if hasattr(cfg.model, k):
+                    setattr(cfg.model, k, v)
         system = build_watermark_system(cfg).to(device)
         system.load_state_dict(ckpt["model"])
         system.eval()
 
         with torch.no_grad():
-            wm_t = system.encoder(clean_t, msgs_t)
+            wm_chunks = [
+                system.encoder(clean_t[i : i + 32], msgs_t[i : i + 32])
+                for i in range(0, clean_t.shape[0], 32)
+            ]
+            wm_t = torch.cat(wm_chunks, dim=0)
             nn_curve = []
             for inten in intensities:
-                dist_t = system.distortion(wm_t, intensity=inten) if inten > 0 else wm_t
-                logits = system.decoder(dist_t)
+                logit_chunks = []
+                for i in range(0, wm_t.shape[0], 32):
+                    w_chunk = wm_t[i : i + 32]
+                    d_chunk = system.distortion(w_chunk, intensity=inten) if inten > 0 else w_chunk
+                    logit_chunks.append(system.decoder(d_chunk))
+                logits = torch.cat(logit_chunks, dim=0)
                 stats = _bit_level_stats(logits, msgs_t)
                 nn_curve.append({"intensity": inten, **stats})
 
         def _nn_enc(tiles_u8: np.ndarray, bits96: np.ndarray) -> np.ndarray:
-            xt = torch.from_numpy(tiles_u8.astype(np.float32) / 255.0).permute(0, 3, 1, 2).to(device)
-            mt = torch.from_numpy(bits96.astype(np.float32)).unsqueeze(0).expand(xt.shape[0], -1).to(device)
+            outs = []
+            mt_base = torch.from_numpy(bits96.astype(np.float32)).unsqueeze(0).to(device)
             with torch.no_grad():
-                out = system.encoder(xt, mt).cpu().numpy().transpose(0, 2, 3, 1)
+                for i in range(0, tiles_u8.shape[0], 32):
+                    xt = torch.from_numpy(tiles_u8[i : i + 32].astype(np.float32) / 255.0).permute(0, 3, 1, 2).to(device)
+                    mt = mt_base.expand(xt.shape[0], -1)
+                    outs.append(system.encoder(xt, mt).cpu().numpy().transpose(0, 2, 3, 1))
+            out = np.concatenate(outs, axis=0)
             return np.clip(np.round(out * 255.0), 0, 255).astype(np.uint8)
 
         def _nn_dec(tiles_u8: np.ndarray) -> np.ndarray:
-            xt = torch.from_numpy(tiles_u8.astype(np.float32) / 255.0).permute(0, 3, 1, 2).to(device)
+            outs = []
             with torch.no_grad():
-                return system.decoder(xt).cpu().numpy()
+                for i in range(0, tiles_u8.shape[0], 32):
+                    xt = torch.from_numpy(tiles_u8[i : i + 32].astype(np.float32) / 255.0).permute(0, 3, 1, 2).to(device)
+                    outs.append(system.decoder(xt).cpu().numpy())
+            return np.concatenate(outs, axis=0)
 
         results[cfg.arch] = {
             "psnr_db": round(compute_psnr(clean_t, wm_t), 3),

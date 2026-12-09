@@ -102,9 +102,22 @@ flowchart LR
   - Implemented accuracy-gated 2-stage curriculum (`cur_intensity`, `cur_img_scale` gated by `val_bit_acc >= 0.93`) in `train.py` and updated `configs/*.yaml` (`epochs: 40`, `lr: 1.0e-3`, `max_strength: 0.04`, `bce: 2.0`, `mse: 25.0`, `bg_mask: 40.0`, `perceptual: 0.3`).
   - Local convergence proof (128 blocks): broke past **100% `val_bit_acc`** & **100% `word_rec`** cleanly (`int=0.48, img_sc=1.00`: `val_acc=0.9681`, `word_rec=0.8750`, `ssim=0.9834`, PSNR climbing rapidly).
   - Verified **`29 / 29` tests passing (`pytest -v` in `88.44s`)** and ONNX 24-tile CPU latency (`405.63 ms` encode / `78.46 ms` decode).
+- [x] **Step 8 — Colab T4 Trained Model Deployment, Live ONNX Verification & Academic Benchmarks**
+  - Colab T4 GPU (`cuda`, `amp=true`, `40` epochs, full curriculum `intensity=1.0, img_scale=1.0` from epoch 14):
+    - Peak epoch (32): **`val_bit_acc = 98.05%`** (H1 >= 95%), **`val_word_recovery = 93.81%`**, **`val_psnr = 40.163 dB`** (H1 >= 38 dB), **`val_ssim = 0.99439`** (H1 >= 0.97).
+    - Final epoch (39): **`val_bit_acc = 97.60%`**, **`val_word_recovery = 91.44%`**, **`val_psnr = 39.989 dB`**, **`val_ssim = 0.99431`**.
+  - Deployed `encoder.onnx` + `decoder.onnx` into `models/onnx/` (and `best.pt`/`latest.pt`/`metrics.csv`/`summary.json` into `checkpoints/colab_v1/`, all gitignored); `/api/health` switches `active_auto_engine` to `"onnx"`.
+  - Live 24-tile (`1024×1536`) CPU ONNX page test: **Encode `867.63 ms`** (< `1500 ms`), **Decode `688.35 ms`** (< `2000 ms`), **`PSNR = 44.639 dB`**, **`SSIM = 0.99866`**.
+  - Verified exact `session_id` recovery (`0` false positives on clean page) across clean, 4-corner perspective warp + `rectify_document` (`24/24` tiles), 50% crop with `(128, 128)` phase search (`6/15` tiles), annotated + redacted exam paper (`PARTIALLY_REDACTED_VERIFIED`), and 180°-rotated/tinted/blurred/JPEG-65 bad photo via `adaptive_deep_scan` (`rotated_180`, `bch_errors=9`).
+  - `evaluate.py` (`checkpoints/colab_v1/best.pt`, `runs/eval_trained/evaluation_results.json`): `doc_residual` **`PSNR = 43.576 dB`**, **`SSIM = 0.9996`**, **`50% crop = 10/10 (100%)`**, **`FPR = 0 / 1,000`** vs `dwt_dct` (`PSNR = 39.278 dB`, `SSIM = 0.97499`, `50% crop = 10/10`, `FPR = 0 / 1,000`). Note: single-block curve in `evaluate.py` used default unrectified `perspective_max_jitter=0.08` (`intensity=0.25 -> 96.91%`, `0.50 -> 84.98%`, `0.75 -> 74.17%`, `1.00 -> 67.51%`, beating `dwt_dct` `66.86% / 54.80% / 50.50% / 65.32%`).
+  - 7-Model Forensic Meta-Verifier on live `onnx` engine (`runs/academic_onnx/meta_benchmark_results.json`, `288` train / `144` test disjoint samples):
+    - `HistGradientBoosting` (best F1): **F1 = 0.9504**, **ROC-AUC = 0.9892**, **PR-AUC = 0.9918**, **Slice F1 min/avg/max = 0.8571 / 0.9478 / 1.0000**, **95% CI = [0.9013, 0.9815]**
+    - `RandomForest`: **F1 = 0.9496**, **ROC-AUC = 0.9747**, **Multiclass Macro F1 = 0.8538**
+    - `MLP`: **F1 = 0.9437**, **ROC-AUC = 0.9863** | `LogisticRegression`: **F1 = 0.9420** | `ExtraTrees`: **F1 = 0.9412** | `SVM_RBF`: **F1 = 0.9333** | `KNN`: **F1 = 0.9197**
+  - Verified **`29 / 29` tests passing (`pytest -v` in `90.43s`)**.
 
 ## 5. Pending Next Milestones
 
-- [ ] Finish active Colab T4 GPU baseline training (`configs/default.yaml`, then scale to `10,000` pages) and copy `encoder.onnx` / `decoder.onnx` from Drive into `models/onnx/`.
+- [x] Finish active Colab T4 GPU baseline training (`configs/default.yaml`, 40 epochs) and copy `encoder.onnx` / `decoder.onnx` into `models/onnx/`.
 - [ ] Run comparative `configs/gan_srm.yaml` (`with_gan_srm`) and `hidden_baseline` + ablation runs in Colab (`02_experiments_ablations_eval.ipynb`).
-- [ ] Collect `>= 300` real screen-camera photos (H3) via Web UI Tab 4, fine-tune decoder with `finetune.py` (`>= 80%` on held-out phone), and re-run 7-model Meta-Verifier on trained ONNX engine.
+- [ ] Collect `>= 300` real screen-camera photos (H3) via Web UI Tab 4 and fine-tune decoder with `finetune.py` (`>= 80%` on held-out phone).
