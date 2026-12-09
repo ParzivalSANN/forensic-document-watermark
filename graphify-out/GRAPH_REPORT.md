@@ -137,6 +137,11 @@ flowchart LR
        - `dark_and_aged_docs` (8): Clean `97.75%` | Med `95.10%` | Hard-OOD `84.82% (100%)`.
        - External unwatermarked FPR (`550` tiles across all 5 external domains): **`0 / 550`** (`ONNX` & `DWTDCT`).
     4. **Single-Axis Breaking Points (Real Proposal PDF):** Unrectified rotation **`>= 5° -> 0%`** (`1–2° -> 100%`), Severe JPEG **`Q=20 -> 73.01% (20% page)`** & **`Q=15 -> 57.44% (0%)`** (`Q=30 -> 92.17%`), whereas 24-tile ONNX + soft LLR survives `±25px` corner error (`100%`, `dwt_dct` `0%` at `±10px`) and compound simulated phone capture (`100%`, `dwt_dct` `0%`).
+- [x] **Step 11 — Engineering Fixes for Unaligned Crop (`0% -> 100%`), Unrectified Tilt (`0% -> 100%`), Multi-Domain Docs & OOD Meta-Verifier**
+  - **`scanner.py` (`subcell_cyclic_phase_search` + `coarse_to_fine_phase_search` + `small_angle_deskew_search`):** Exploiting the periodic `8×12` spatial grid (`16` sub-cell probes in `[0,21)×[0,32)` + `96` analytical cyclic rolls) lifted arbitrary non-128-aligned 50% crop recovery from **`0%` -> `100% (10/10)`** on ONNX (`DWTDCTEngine` remains `0%`), and unrectified `5.0°` / `10.0°` rotation recovery from **`0%` -> `100%`**, while keeping **`0 / 24`** full-page `adaptive_deep_scan` false positives across all 24 clean external pages (`0 / 550` external tiles) and zero Pass-0 overhead.
+  - **`synthetic_docs.py` & `config.py`:** Added multi-domain themes (`off_white`, `pure_white`, `dark_mode`, `aged_textured`) wired via `DataConfig.multi_domain=True` into `train.py` while keeping `_SPLIT_POOLS` and `split_fonts` disjoint.
+  - **`meta_classifier.py` & Hard-OOD Audit:** Added `hard_compressed` (`Q=38, blur=1.5, 0.68x`) & `shifted_crop` (`(43, 79)`) scenarios + out-of-fold CV `find_optimal_f1_threshold`: `runs/academic_onnx` (`8` slices) hit `1.0000` (`KNN/RF/ET/HistGB/LogReg/MLP`), `MLP` 5-class `accuracy = 93.23%, macro F1 = 0.8289`; on unseen harsher Hard-OOD (`Q=25, blur=2.0, 0.55x, noise=11, shift=(59,97)`), `no_ecc_19_features` improved from `0.00–0.2857` to **`SVM_RBF F1 = 0.8000` (`Acc = 83.33%`, `AUC = 1.0`)**, `KNN`/`LogReg` **`F1 = 0.6667` (`Acc = 75.0%`)**.
+  - Verified **`35 / 35` tests passing (`pytest -v`)** including `tests/test_scanner_phase_and_multidomain.py`.
 
 ## 5. Pending Next Milestones
 

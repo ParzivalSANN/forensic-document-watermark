@@ -111,6 +111,7 @@ def run_training(
             off_white_max=cfg.data.off_white_max,
             seed=cfg.seed,
             use_ecc=cfg.use_ecc,
+            multi_domain=cfg.data.multi_domain,
         )
         val_ds = SyntheticDocBlockDataset(
             split="val",

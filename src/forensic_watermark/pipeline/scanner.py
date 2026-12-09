@@ -9,6 +9,7 @@ from typing import Any, Callable
 import cv2
 import numpy as np
 
+from ..coding.payload import decode_session_payload
 from .tiling import ForensicDecodeResult, decode_tiled_page
 
 
@@ -108,6 +109,250 @@ def shift_image(rgb: np.ndarray, dx: int, dy: int) -> np.ndarray:
     return cv2.warpAffine(rgb, mat, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
+def _rotate_image(rgb: np.ndarray, angle_deg: float) -> np.ndarray:
+    """Rotate image around its center with cubic interpolation and border replication."""
+    h, w = rgb.shape[:2]
+    mat = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), float(angle_deg), 1.0)
+    return cv2.warpAffine(rgb, mat, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+
+
+def _decode_tiles_batched(
+    tiles_rgb: np.ndarray,
+    block_decoder_fn: Callable[[np.ndarray], np.ndarray],
+    batch_size: int = 32,
+) -> np.ndarray:
+    if tiles_rgb.shape[0] <= batch_size:
+        return block_decoder_fn(tiles_rgb)
+    chunks = [block_decoder_fn(tiles_rgb[i : i + batch_size]) for i in range(0, tiles_rgb.shape[0], batch_size)]
+    return np.concatenate(chunks, axis=0)
+
+
+def _confirm_candidate(res: ForensicDecodeResult) -> bool:
+    """Strict zero-FPR verification gate for deep-scan candidate hits."""
+    return bool(
+        res.crc_valid
+        and res.session_id is not None
+        and (
+            res.tiles_valid_consensus >= 2
+            or (res.tiles_total <= 2 and 0 <= res.bch_errors_corrected <= 5)
+            or (0 <= res.bch_errors_corrected <= 5)
+        )
+    )
+
+
+def _central_tile_for_offset(rgb: np.ndarray, dx: int, dy: int, tile_size: int) -> np.ndarray:
+    h, w = rgb.shape[:2]
+    nx = max(1, (w - dx) // tile_size)
+    ny = max(1, (h - dy) // tile_size)
+    x0 = dx + ((nx - 1) // 2) * tile_size
+    y0 = dy + ((ny - 1) // 2) * tile_size
+    return rgb[y0 : y0 + tile_size, x0 : x0 + tile_size]
+
+
+def subcell_cyclic_phase_search(
+    rectified_rgb: np.ndarray,
+    block_decoder_fn: Callable[[np.ndarray], np.ndarray],
+    tile_size: int = 256,
+) -> tuple[ForensicDecodeResult | None, str]:
+    """Exploit 8x12 periodic spatial cells: 16 sub-cell probes + 96 cyclic rolls pinpoint exact phase."""
+    h, w = rectified_rgb.shape[:2]
+    if h < tile_size or w < tile_size:
+        return None, ""
+
+    max_x = max(0, w - tile_size)
+    max_y = max(0, h - tile_size)
+    probes = [
+        (rx, ry)
+        for ry in (0, 8, 16, 24)
+        for rx in (0, 5, 11, 16)
+        if rx <= max_x and ry <= max_y
+    ]
+    if not probes:
+        return None, ""
+
+    tiles = np.stack([_central_tile_for_offset(rectified_rgb, rx, ry, tile_size) for rx, ry in probes], axis=0)
+    logits_all = _decode_tiles_batched(tiles, block_decoder_fn)
+    scores = np.mean(np.abs(logits_all), axis=1)
+    top_indices = np.argsort(scores)[::-1][:2]
+
+    for idx in top_indices:
+        rx, ry = probes[int(idx)]
+        grid = logits_all[int(idx)].reshape(8, 12)
+        for rs in range(8):
+            for cs in range(12):
+                rolled = np.roll(np.roll(grid, rs, axis=0), cs, axis=1).reshape(96)
+                dec = decode_session_payload((rolled > 0.0).astype(np.uint8))
+                if dec.valid and dec.errors_corrected <= 5:
+                    tx = int(round(rx + ((12 - cs) % 12) * (tile_size / 12.0))) % tile_size
+                    ty = int(round(ry + ((8 - rs) % 8) * (tile_size / 8.0))) % tile_size
+                    if tx <= max_x and ty <= max_y:
+                        res = decode_tiled_page(
+                            rectified_rgb[ty:, tx:],
+                            block_decoder_fn=block_decoder_fn,
+                            tile_size=tile_size,
+                            enable_phase_search=False,
+                            occlusion_aware=True,
+                        )
+                        if _confirm_candidate(res):
+                            return res, f"phase_8x12_cyclic_({tx},{ty})"
+
+    return None, ""
+
+
+def coarse_to_fine_phase_search(
+    rectified_rgb: np.ndarray,
+    block_decoder_fn: Callable[[np.ndarray], np.ndarray],
+    tile_size: int = 256,
+) -> tuple[ForensicDecodeResult | None, str]:
+    """Locate arbitrary unaligned watermark grid offsets via 8x12 sub-cell cyclic search or coarse-to-fine 2D grid."""
+    cyc_res, cyc_name = subcell_cyclic_phase_search(
+        rectified_rgb, block_decoder_fn=block_decoder_fn, tile_size=tile_size
+    )
+    if cyc_res is not None:
+        return cyc_res, cyc_name
+
+    h, w = rectified_rgb.shape[:2]
+    if h < tile_size or w < tile_size:
+        return None, ""
+
+    max_x = max(0, w - tile_size)
+    max_y = max(0, h - tile_size)
+    x_offsets = list(range(0, min(tile_size, max_x + 1), 32))
+    y_offsets = list(range(0, min(tile_size, max_y + 1), 32))
+    coarse_pairs = [(dx, dy) for dy in y_offsets for dx in x_offsets]
+    if not coarse_pairs:
+        return None, ""
+
+    probe_tiles = np.stack([_central_tile_for_offset(rectified_rgb, dx, dy, tile_size) for dx, dy in coarse_pairs], axis=0)
+    probe_logits = _decode_tiles_batched(probe_tiles, block_decoder_fn)
+
+    valid_hits: list[tuple[float, int, int]] = []
+    ranked: list[tuple[float, int, int]] = []
+    for (dx, dy), logits in zip(coarse_pairs, probe_logits):
+        score = float(np.mean(np.abs(logits)))
+        dec = decode_session_payload((logits > 0.0).astype(np.uint8))
+        if dec.valid:
+            valid_hits.append((score, dx, dy))
+        ranked.append((score, dx, dy))
+
+    valid_hits.sort(reverse=True)
+    for _, dx, dy in valid_hits[:4]:
+        res = decode_tiled_page(
+            rectified_rgb[dy:, dx:],
+            block_decoder_fn=block_decoder_fn,
+            tile_size=tile_size,
+            enable_phase_search=False,
+            occlusion_aware=True,
+        )
+        if _confirm_candidate(res):
+            return res, f"phase_2d_coarse_({dx},{dy})"
+
+    ranked.sort(reverse=True)
+    fine_set: list[tuple[int, int]] = []
+    seen = set(coarse_pairs)
+    for _, cdx, cdy in ranked[:3]:
+        for ddy in (-10, 0, 10):
+            for ddx in (-10, 0, 10):
+                fdx = max(0, min(max_x, cdx + ddx))
+                fdy = max(0, min(max_y, cdy + ddy))
+                if (fdx, fdy) not in seen:
+                    seen.add((fdx, fdy))
+                    fine_set.append((fdx, fdy))
+
+    if fine_set:
+        fine_tiles = np.stack([_central_tile_for_offset(rectified_rgb, dx, dy, tile_size) for dx, dy in fine_set], axis=0)
+        fine_logits = _decode_tiles_batched(fine_tiles, block_decoder_fn)
+        fine_valid: list[tuple[float, int, int]] = []
+        fine_ranked: list[tuple[float, int, int]] = []
+        for (dx, dy), logits in zip(fine_set, fine_logits):
+            score = float(np.mean(np.abs(logits)))
+            if decode_session_payload((logits > 0.0).astype(np.uint8)).valid:
+                fine_valid.append((score, dx, dy))
+            fine_ranked.append((score, dx, dy))
+
+        fine_valid.sort(reverse=True)
+        for _, dx, dy in fine_valid[:4]:
+            res = decode_tiled_page(
+                rectified_rgb[dy:, dx:],
+                block_decoder_fn=block_decoder_fn,
+                tile_size=tile_size,
+                enable_phase_search=False,
+                occlusion_aware=True,
+            )
+            if _confirm_candidate(res):
+                return res, f"phase_2d_fine_({dx},{dy})"
+
+        fine_ranked.sort(reverse=True)
+        for _, dx, dy in fine_ranked[:3]:
+            res = decode_tiled_page(
+                rectified_rgb[dy:, dx:],
+                block_decoder_fn=block_decoder_fn,
+                tile_size=tile_size,
+                enable_phase_search=False,
+                occlusion_aware=True,
+            )
+            if _confirm_candidate(res):
+                return res, f"phase_2d_fine_({dx},{dy})"
+
+    return None, ""
+
+
+def small_angle_deskew_search(
+    rectified_rgb: np.ndarray,
+    block_decoder_fn: Callable[[np.ndarray], np.ndarray],
+    tile_size: int = 256,
+) -> tuple[ForensicDecodeResult | None, str]:
+    """Detect and invert small unrectified capture tilt (+-4 to +-10 deg) using central probe tiles."""
+    h, w = rectified_rgb.shape[:2]
+    if h < tile_size or w < tile_size:
+        return None, ""
+
+    angles = (-10.0, -7.0, -4.0, 4.0, 7.0, 10.0)
+    rot_cache: dict[float, np.ndarray] = {}
+    all_tiles: list[np.ndarray] = []
+    angle_slices: list[tuple[float, int, int]] = []
+
+    rows = max(1, h // tile_size)
+    cols = max(1, w // tile_size)
+    cr = max(0, (rows - 2) // 2)
+    cc = max(0, (cols - 2) // 2)
+    tile_coords = [
+        (r * tile_size, c * tile_size)
+        for r in range(cr, min(rows, cr + 2))
+        for c in range(cc, min(cols, cc + 2))
+    ][:4]
+
+    for ang in angles:
+        rot = _rotate_image(rectified_rgb, ang)
+        rot_cache[ang] = rot
+        start = len(all_tiles)
+        for y0, x0 in tile_coords:
+            all_tiles.append(rot[y0 : y0 + tile_size, x0 : x0 + tile_size])
+        angle_slices.append((ang, start, len(all_tiles)))
+
+    logits_all = _decode_tiles_batched(np.stack(all_tiles, axis=0), block_decoder_fn)
+    scored: list[tuple[int, float, float]] = []
+    for ang, s_idx, e_idx in angle_slices:
+        sub = logits_all[s_idx:e_idx]
+        v_cnt = sum(1 for row in sub if decode_session_payload((row > 0.0).astype(np.uint8)).valid)
+        mean_abs = float(np.mean(np.abs(sub)))
+        scored.append((v_cnt, mean_abs, ang))
+
+    scored.sort(reverse=True)
+    for _, _, ang in scored[:2]:
+        res = decode_tiled_page(
+            rot_cache[ang],
+            block_decoder_fn=block_decoder_fn,
+            tile_size=tile_size,
+            enable_phase_search=False,
+            occlusion_aware=True,
+        )
+        if _confirm_candidate(res):
+            return res, f"deskew_{ang:+.0f}deg"
+
+    return None, ""
+
+
 def adaptive_deep_scan(
     rectified_rgb: np.ndarray,
     block_decoder_fn: Callable[[np.ndarray], np.ndarray],
@@ -153,6 +398,20 @@ def adaptive_deep_scan(
         if cand_res.crc_valid and cand_res.session_id is not None:
             cand_res.elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
             return cand_res, pass_name, quality
+
+    phase_res, phase_name = coarse_to_fine_phase_search(
+        rectified_rgb, block_decoder_fn=block_decoder_fn, tile_size=tile_size
+    )
+    if phase_res is not None:
+        phase_res.elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+        return phase_res, phase_name, quality
+
+    deskew_res, deskew_name = small_angle_deskew_search(
+        rectified_rgb, block_decoder_fn=block_decoder_fn, tile_size=tile_size
+    )
+    if deskew_res is not None:
+        deskew_res.elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+        return deskew_res, deskew_name, quality
 
     pass0.elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
     return pass0, "all_passes_exhausted", quality

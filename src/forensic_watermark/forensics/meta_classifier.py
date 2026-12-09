@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 import pickle
 from typing import Any
 
+import cv2
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from PIL import Image
 from sklearn.ensemble import (
     ExtraTreesClassifier,
     HistGradientBoostingClassifier,
@@ -26,7 +29,7 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
-from sklearn.model_selection import StratifiedKFold, cross_val_score
+from sklearn.model_selection import StratifiedKFold, cross_val_predict, cross_val_score
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import Pipeline
@@ -215,6 +218,58 @@ def _apply_cpu_distortion(
     return np.clip(np.round(out * 255.0), 0, 255).astype(np.uint8)
 
 
+def _apply_hard_compressed(rgb: np.ndarray, seed: int) -> np.ndarray:
+    h, w = rgb.shape[:2]
+    small = cv2.resize(rgb, (int(w * 0.68), int(h * 0.68)), interpolation=cv2.INTER_AREA)
+    up = cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC)
+    blurred = cv2.GaussianBlur(up, (5, 5), 1.5).astype(np.float32)
+    noise = np.random.default_rng(seed).normal(0.0, 8.0, size=blurred.shape).astype(np.float32)
+    noisy = np.clip(np.round(blurred + noise), 0, 255).astype(np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(noisy).save(buf, format="JPEG", quality=38)
+    buf.seek(0)
+    return np.asarray(Image.open(buf).convert("RGB"), dtype=np.uint8)
+
+
+def _apply_scenario_transform(
+    base_rgb: np.ndarray,
+    distortion: ScreenCameraDistortionLayer,
+    inten: float,
+    crop_mode: str,
+    do_ann: bool,
+    do_hard: bool,
+    seed: int,
+    include_redaction: bool,
+) -> np.ndarray:
+    sample = base_rgb
+    if do_ann:
+        sample = apply_exam_annotations(sample, seed=seed, include_redaction=include_redaction)
+    if do_hard:
+        sample = _apply_hard_compressed(sample, seed=seed + 53)
+    sample = _apply_cpu_distortion(sample, distortion, inten)
+    h, w = sample.shape[:2]
+    if crop_mode == "aligned":
+        sample = sample[128 : 128 + int(h * 0.72), 128 : 128 + int(w * 0.72)]
+    elif crop_mode == "shifted":
+        sample = sample[79 : 79 + int(h * 0.72), 43 : 43 + int(w * 0.72)]
+    return sample
+
+
+def find_optimal_f1_threshold(y_true: np.ndarray, probs: np.ndarray) -> float:
+    """Choose the probability threshold in [0.02, 0.98] maximizing F1 on out-of-fold predictions."""
+    y_bin = np.asarray(y_true, dtype=np.int64)
+    p = np.asarray(probs, dtype=np.float32)
+    candidates = np.unique(np.concatenate([np.linspace(0.02, 0.98, 97), np.quantile(p, np.linspace(0.05, 0.95, 19))]))
+    best_th = 0.5
+    best_f1 = -1.0
+    for th in candidates:
+        f1 = float(f1_score(y_bin, (p >= th).astype(np.int64), zero_division=0))
+        if f1 > best_f1 or (abs(f1 - best_f1) < 1e-9 and abs(float(th) - 0.5) < abs(best_th - 0.5)):
+            best_f1 = f1
+            best_th = float(th)
+    return float(best_th)
+
+
 def _generate_split_features(
     engine,
     split: str,
@@ -232,61 +287,42 @@ def _generate_split_features(
     y_multi: list[int] = []
     slices: list[str] = []
 
+    scenarios = [
+        ("clean", 0.0, "none", False, False, 1),
+        ("mild", 0.25, "none", False, False, 2),
+        ("medium", 0.55, "none", False, False, 2),
+        ("severe", 0.85, "none", False, False, 2),
+        ("hard_compressed", 0.0, "none", False, True, 2),
+        ("cropped", 0.20, "aligned", False, False, 3),
+        ("shifted_crop", 0.25, "shifted", False, False, 3),
+        ("annotated", 0.15, "none", True, False, 4),
+    ]
+
     for p_idx in range(num_pages):
-        page_seed = seed * 1009 + p_idx
+        page_seed = seed * 10007 + p_idx
         page_rgb = np.asarray(gen.generate_page(seed=page_seed, split=split), dtype=np.uint8)
         sid = int(rng.integers(1, (1 << 24) - 1))
         wm_page, _ = embed_tiled_page(page_rgb, sid, engine.encode_tiles)
 
-        # Positive samples across clean, mild, medium, severe distortions, 50% crop, and annotated exam
-        scenarios = [
-            ("clean", 0.0, False, False, 1),
-            ("mild", 0.25, False, False, 2),
-            ("medium", 0.55, False, False, 2),
-            ("severe", 0.85, False, False, 2),
-            ("cropped", 0.20, True, False, 3),
-            ("annotated", 0.15, False, True, 4),
-        ]
-        for slice_name, inten, do_crop, do_ann, ch_cls in scenarios:
-            sample = wm_page
-            if do_ann:
-                sample = apply_exam_annotations(sample, seed=page_seed + 17, include_redaction=(p_idx % 2 == 0))
-            sample = _apply_cpu_distortion(sample, distortion, inten)
-            if do_crop:
-                h, w = sample.shape[:2]
-                sample = sample[128 : 128 + int(h * 0.72), 128 : 128 + int(w * 0.72)]
-            tiles = _slice_tiles_rgb(sample)
-            logits = engine.decode_tiles(tiles)
-            fdict = extract_forensic_features(tiles, logits)
-            rows.append([fdict[k] for k in FEATURE_NAMES])
-            y_bin.append(1)
-            y_multi.append(ch_cls)
-            slices.append(slice_name)
-
-        # Negative (unwatermarked) samples across clean, distorted, cropped, and annotated
-        neg_scenarios = [
-            ("clean", 0.0, False, False),
-            ("mild", 0.25, False, False),
-            ("medium", 0.55, False, False),
-            ("severe", 0.85, False, False),
-            ("cropped", 0.20, True, False),
-            ("annotated", 0.15, False, True),
-        ]
-        for slice_name, inten, do_crop, do_ann in neg_scenarios:
-            sample = page_rgb
-            if do_ann:
-                sample = apply_exam_annotations(sample, seed=page_seed + 31, include_redaction=(p_idx % 2 == 0))
-            sample = _apply_cpu_distortion(sample, distortion, inten)
-            if do_crop:
-                h, w = sample.shape[:2]
-                sample = sample[128 : 128 + int(h * 0.72), 128 : 128 + int(w * 0.72)]
-            tiles = _slice_tiles_rgb(sample)
-            logits = engine.decode_tiles(tiles)
-            fdict = extract_forensic_features(tiles, logits)
-            rows.append([fdict[k] for k in FEATURE_NAMES])
-            y_bin.append(0)
-            y_multi.append(0)
-            slices.append(slice_name)
+        for label_bin, base_img, seed_off in [(1, wm_page, 17), (0, page_rgb, 31)]:
+            for slice_name, inten, crop_mode, do_ann, do_hard, ch_cls in scenarios:
+                sample = _apply_scenario_transform(
+                    base_img,
+                    distortion=distortion,
+                    inten=inten,
+                    crop_mode=crop_mode,
+                    do_ann=do_ann,
+                    do_hard=do_hard,
+                    seed=page_seed + seed_off,
+                    include_redaction=(p_idx % 2 == 0),
+                )
+                tiles = _slice_tiles_rgb(sample)
+                logits = engine.decode_tiles(tiles)
+                fdict = extract_forensic_features(tiles, logits)
+                rows.append([fdict[k] for k in FEATURE_NAMES])
+                y_bin.append(label_bin)
+                y_multi.append(ch_cls if label_bin == 1 else 0)
+                slices.append(slice_name)
 
     return (
         np.asarray(rows, dtype=np.float32),
@@ -387,15 +423,19 @@ def run_meta_classifier_benchmark(
     best_name = ""
     best_score = -1.0
     best_pipe: Pipeline | None = None
+    best_th = 0.5
     rf_importances: np.ndarray | None = None
 
     for name, clf in models.items():
         pipe = Pipeline([("scaler", StandardScaler()), ("clf", clf)])
         cv_scores = cross_val_score(pipe, X_train, y_train, cv=cv, scoring="f1")
+        oof_probs = cross_val_predict(pipe, X_train, y_train, cv=cv, method="predict_proba")[:, 1]
+        opt_th = find_optimal_f1_threshold(y_train, oof_probs)
         pipe.fit(X_train, y_train)
 
         y_pred = pipe.predict(X_test)
         y_prob = pipe.predict_proba(X_test)[:, 1]
+        y_pred_cal = (y_prob >= opt_th).astype(np.int64)
 
         slice_f1s: dict[str, float] = {}
         for sl in unique_slices:
@@ -413,10 +453,12 @@ def run_meta_classifier_benchmark(
         metrics = {
             "cv_f1_mean": round(float(np.mean(cv_scores)), 4),
             "cv_f1_std": round(float(np.std(cv_scores)), 4),
+            "optimal_threshold": round(float(opt_th), 4),
             "accuracy": round(float(accuracy_score(y_test, y_pred)), 4),
             "precision": round(float(precision_score(y_test, y_pred, zero_division=0)), 4),
             "recall": round(float(recall_score(y_test, y_pred, zero_division=0)), 4),
             "f1": round(float(f1_score(y_test, y_pred, zero_division=0)), 4),
+            "calibrated_f1": round(float(f1_score(y_test, y_pred_cal, zero_division=0)), 4),
             "f1_macro": round(float(f1_score(y_test, y_pred, average="macro", zero_division=0)), 4),
             "roc_auc": round(float(roc_auc_score(y_test, y_prob)), 4),
             "pr_auc": round(float(average_precision_score(y_test, y_prob)), 4),
@@ -440,10 +482,19 @@ def run_meta_classifier_benchmark(
             best_name = name
             best_score = metrics["f1"]
             best_pipe = pipe
+            best_th = opt_th
 
     # Save best model & full summary
     with open(out_dir / "best_meta_verifier.pkl", "wb") as f:
-        pickle.dump({"model_name": best_name, "pipeline": best_pipe, "feature_names": FEATURE_NAMES}, f)
+        pickle.dump(
+            {
+                "model_name": best_name,
+                "pipeline": best_pipe,
+                "optimal_threshold": float(best_th),
+                "feature_names": FEATURE_NAMES,
+            },
+            f,
+        )
 
     summary = {
         "engine_used": getattr(engine, "name", "unknown"),

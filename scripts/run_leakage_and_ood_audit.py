@@ -19,6 +19,7 @@ from PIL import Image
 import pypdfium2 as pdfium
 from sklearn.datasets import load_sample_images
 from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
+from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -38,6 +39,7 @@ from forensic_watermark.forensics.meta_classifier import (
     _slice_tiles_rgb,
     build_forensic_feature_dataset,
     extract_forensic_features,
+    find_optimal_f1_threshold,
 )
 from forensic_watermark.pipeline.metrics import compute_psnr, compute_ssim
 from forensic_watermark.pipeline.onnx_runtime import DWTDCTEngine, ONNXWatermarkEngine
@@ -202,7 +204,7 @@ def _audit_section_a_leakage(onnx_eng: ONNXWatermarkEngine, dwt_eng: DWTDCTEngin
             "clean_mean": round(float(X_te[y_te_b == 0, idx].mean()), 4),
         }
 
-    # Build Hard OOD Test Set for Meta-Verifier (unseen Q=30 + sigma=1.8 + 0.6x resample + noise + random shift)
+    # Build truly unseen Hard OOD Test Set for Meta-Verifier (unseen Q=25 + sigma=2.0 + 0.55x + noise 11 + shift (59,97))
     ood_rows, ood_yb, ood_ym = [], [], []
     ood_rng = np.random.default_rng(12345)
     for p_idx in range(6):
@@ -211,12 +213,12 @@ def _audit_section_a_leakage(onnx_eng: ONNXWatermarkEngine, dwt_eng: DWTDCTEngin
         wm_p, _ = embed_tiled_page(page, sid, onnx_eng.encode_tiles)
         for is_wm, base_img in [(1, wm_p), (0, page)]:
             h, w = base_img.shape[:2]
-            small = cv2.resize(base_img, (int(w * 0.6), int(h * 0.6)), interpolation=cv2.INTER_AREA)
+            small = cv2.resize(base_img, (int(w * 0.55), int(h * 0.55)), interpolation=cv2.INTER_AREA)
             up = cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC)
-            blurred = cv2.GaussianBlur(up, (5, 5), 1.8).astype(np.float32)
-            noisy = np.clip(np.round(blurred + ood_rng.normal(0, 10.0, size=blurred.shape)), 0, 255).astype(np.uint8)
-            jpg = _jpeg_roundtrip(noisy, 30)
-            shifted = jpg[47 : h - 17, 83 : w - 13]
+            blurred = cv2.GaussianBlur(up, (5, 5), 2.0).astype(np.float32)
+            noisy = np.clip(np.round(blurred + ood_rng.normal(0, 11.0, size=blurred.shape)), 0, 255).astype(np.uint8)
+            jpg = _jpeg_roundtrip(noisy, 25)
+            shifted = jpg[97 : h - 19, 59 : w - 13]
             tiles = _slice_tiles_rgb(shifted)
             logits = onnx_eng.decode_tiles(tiles)
             fdict = extract_forensic_features(tiles, logits)
@@ -234,21 +236,27 @@ def _audit_section_a_leakage(onnx_eng: ONNXWatermarkEngine, dwt_eng: DWTDCTEngin
         "pixel_stats_only_5_features": [i for i, n in enumerate(FEATURE_NAMES) if n in pixel_only],
     }
 
+    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
     meta_ablation_eval: dict[str, Any] = {}
     for sub_name, cols in subsets.items():
         sub_res = {}
         for mname, clf in _make_models(42).items():
             pipe = Pipeline([("scaler", StandardScaler()), ("clf", clf)])
+            oof_probs = cross_val_predict(pipe, X_tr[:, cols], y_tr_b, cv=cv, method="predict_proba")[:, 1]
+            opt_th = find_optimal_f1_threshold(y_tr_b, oof_probs)
             pipe.fit(X_tr[:, cols], y_tr_b)
             pred_te = pipe.predict(X_te[:, cols])
             prob_te = pipe.predict_proba(X_te[:, cols])[:, 1]
             pred_ood = pipe.predict(X_ood[:, cols])
             prob_ood = pipe.predict_proba(X_ood[:, cols])[:, 1]
+            pred_ood_cal = (prob_ood >= opt_th).astype(np.int64)
             sub_res[mname] = {
                 "indist_f1": round(float(f1_score(y_te_b, pred_te, zero_division=0)), 4),
                 "indist_auc": round(float(roc_auc_score(y_te_b, prob_te)), 4),
+                "opt_threshold": round(float(opt_th), 4),
                 "hard_ood_f1": round(float(f1_score(y_ood_b, pred_ood, zero_division=0)), 4),
-                "hard_ood_acc": round(float(accuracy_score(y_ood_b, pred_ood)), 4),
+                "hard_ood_cal_f1": round(float(f1_score(y_ood_b, pred_ood_cal, zero_division=0)), 4),
+                "hard_ood_cal_acc": round(float(accuracy_score(y_ood_b, pred_ood_cal)), 4),
                 "hard_ood_auc": round(float(roc_auc_score(y_ood_b, prob_ood)), 4),
             }
         meta_ablation_eval[sub_name] = sub_res
@@ -290,8 +298,10 @@ def _audit_section_b_external(
 ) -> dict[str, Any]:
     domain_res: dict[str, Any] = {}
     clean_fpr_tiles: list[np.ndarray] = []
+    all_clean_pages: list[np.ndarray] = []
 
     for d_idx, (dname, imgs) in enumerate(domains.items()):
+        all_clean_pages.extend(imgs)
         for img in imgs:
             clean_fpr_tiles.extend(list(_extract_primary_tiles(img, 256)))
 
@@ -356,7 +366,24 @@ def _audit_section_b_external(
             "empirical_fpr": float(fp / max(1, len(fpr_arr))),
         }
 
-    return {"domains": domain_res, "external_unwatermarked_fpr": fpr_summary}
+    ds_fp_summary = {}
+    for eng in (onnx_eng, dwt_eng):
+        ds_fp = 0
+        for pg in all_clean_pages:
+            res_ds, _, _ = adaptive_deep_scan(pg, eng.decode_tiles, enable_phase_search=True, enable_deep_scan=True)
+            if res_ds.crc_valid:
+                ds_fp += 1
+        ds_fp_summary[eng.name] = {
+            "external_clean_pages_tested": int(len(all_clean_pages)),
+            "false_positives": int(ds_fp),
+            "empirical_fpr": float(ds_fp / max(1, len(all_clean_pages))),
+        }
+
+    return {
+        "domains": domain_res,
+        "external_unwatermarked_fpr": fpr_summary,
+        "deep_scan_fullpage_fpr": ds_fp_summary,
+    }
 
 
 def _audit_section_c_torture(
@@ -456,14 +483,19 @@ def _audit_section_c_torture(
         # 7. Unrectified small rotation [1.0, 2.0, 5.0, 10.0] deg
         rot_res = {}
         for deg in [1.0, 2.0, 5.0, 10.0]:
-            recs = 0
+            recs_raw, recs_deep = 0, 0
             for wm, sid in zip(wm_pages, sids):
                 h, w = wm.shape[:2]
                 m = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), deg, 1.0)
                 att = cv2.warpAffine(wm, m, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
                 r = decode_tiled_page(att, eng.decode_tiles, enable_phase_search=True)
-                recs += int(r.crc_valid and r.session_id == sid)
-            rot_res[str(deg)] = round(recs / len(wm_pages), 4)
+                rds, _, _ = adaptive_deep_scan(att, eng.decode_tiles, enable_phase_search=True, enable_deep_scan=True)
+                recs_raw += int(r.crc_valid and r.session_id == sid)
+                recs_deep += int(rds.crc_valid and rds.session_id == sid)
+            rot_res[str(deg)] = {
+                "raw_recovery": round(recs_raw / len(wm_pages), 4),
+                "deep_scan_recovery": round(recs_deep / len(wm_pages), 4),
+            }
 
         # 8. Compound unseen real phone-photo pipeline (perspective + +-8px corner error + moire + shadow + tint + blur 1.4 + noise 0.035 + 0.65x + JPEG 45)
         comp_raw, comp_deep = 0, 0
@@ -595,15 +627,15 @@ def _write_markdown(audit: dict[str, Any], out_md: Path) -> None:
         f"- I.i.d. Rastgele 96-Bit Yük (BCH/CRC ezberi yok): Sentetik temiz **%{sec_a['iid_random_96bit_no_ecc']['synthetic_test_page']['clean_iid_bit_acc']*100:.2f}** (Blur+Q60 **%{sec_a['iid_random_96bit_no_ecc']['synthetic_test_page']['blur_q60_iid_bit_acc']*100:.2f}**) | Gerçek Öneri PDF **%{sec_a['iid_random_96bit_no_ecc']['real_proposal_pdf_page0']['clean_iid_bit_acc']*100:.2f}** (Blur+Q60 **%{sec_a['iid_random_96bit_no_ecc']['real_proposal_pdf_page0']['blur_q60_iid_bit_acc']*100:.2f}**).",
         "",
         "### Meta-Doğrulayıcı Kısayol (Shortcut) & Zor OOD Ayrımı",
-        "| Alt Küme | En İyi In-Dist F1 (RF) | Zor OOD F1 (RF) | Zor OOD F1 (HistGB) | Zor OOD Doğruluk (MLP) |",
+        "| Alt Küme | En İyi In-Dist F1 (RF) | Zor OOD F1 (RF / Kalibre) | Zor OOD F1 (HistGB / Kalibre) | Zor OOD Kalibre Doğruluk (MLP) |",
         "|---|---:|---:|---:|---:|",
     ]
     m_eval = sec_a["meta_verifier_shortcut_and_ood_audit"]
     for sub in ("all_23_features", "no_ecc_19_features", "pixel_stats_only_5_features"):
         r = m_eval[sub]
         lines.append(
-            f"| `{sub}` | {r['RandomForest']['indist_f1']:.4f} | {r['RandomForest']['hard_ood_f1']:.4f} | "
-            f"{r['HistGradientBoosting']['hard_ood_f1']:.4f} | {r['MLP']['hard_ood_acc']:.4f} |"
+            f"| `{sub}` | {r['RandomForest']['indist_f1']:.4f} | {r['RandomForest']['hard_ood_f1']:.4f} / {r['RandomForest']['hard_ood_cal_f1']:.4f} | "
+            f"{r['HistGradientBoosting']['hard_ood_f1']:.4f} / {r['HistGradientBoosting']['hard_ood_cal_f1']:.4f} | {r['MLP']['hard_ood_cal_acc']:.4f} |"
         )
 
     lines.extend([
@@ -622,15 +654,18 @@ def _write_markdown(audit: dict[str, Any], out_md: Path) -> None:
             f"%{dw['hard_ood_bit_acc']*100:.2f} / %{dw['hard_ood_page_recovery']*100:.0f} |"
         )
     lines.extend([
-        f"- Harici Filigransız Yanlış Pozitif (FPR): ONNX `{sec_b['external_unwatermarked_fpr']['onnx']['false_positives']} / {sec_b['external_unwatermarked_fpr']['onnx']['external_clean_tiles_tested']}`, "
+        f"- Harici Filigransız Yanlış Pozitif (FPR — Blok): ONNX `{sec_b['external_unwatermarked_fpr']['onnx']['false_positives']} / {sec_b['external_unwatermarked_fpr']['onnx']['external_clean_tiles_tested']}`, "
         f"DWT-DCT `{sec_b['external_unwatermarked_fpr']['dwt_dct']['false_positives']} / {sec_b['external_unwatermarked_fpr']['dwt_dct']['external_clean_tiles_tested']}`.",
+        f"- Harici Filigransız Tam-Sayfa `adaptive_deep_scan` FPR: ONNX `{sec_b['deep_scan_fullpage_fpr']['onnx']['false_positives']} / {sec_b['deep_scan_fullpage_fpr']['onnx']['external_clean_pages_tested']}`, "
+        f"DWT-DCT `{sec_b['deep_scan_fullpage_fpr']['dwt_dct']['false_positives']} / {sec_b['deep_scan_fullpage_fpr']['dwt_dct']['external_clean_pages_tested']}`.",
         "",
         "## 3. Kırılma Noktaları (Gerçek Öneri PDF Sayfaları Üzerinde)",
     ])
     on_t = sec_c["onnx"]
     dw_t = sec_c["dwt_dct"]
     lines.extend([
-        f"- **Izgara-Dışı Rastgele %50 Kırpma (10 farklı ofset):** ONNX ham `phase_search` **%{on_t['arbitrary_unaligned_50pct_crop_10trials']['raw_phase_search_recovery']*100:.0f}** (`deep_scan`: **%{on_t['arbitrary_unaligned_50pct_crop_10trials']['deep_scan_recovery']*100:.0f}**), DWT-DCT **%{dw_t['arbitrary_unaligned_50pct_crop_10trials']['raw_phase_search_recovery']*100:.0f}**.",
+        f"- **Izgara-Dışı Rastgele %50 Kırpma (10 farklı ofset):** ONNX ham `phase_search` **%{on_t['arbitrary_unaligned_50pct_crop_10trials']['raw_phase_search_recovery']*100:.0f}** (`deep_scan`: **%{on_t['arbitrary_unaligned_50pct_crop_10trials']['deep_scan_recovery']*100:.0f}**), DWT-DCT `deep_scan` **%{dw_t['arbitrary_unaligned_50pct_crop_10trials']['deep_scan_recovery']*100:.0f}**.",
+        f"- **Düzeltilmemiş Küçük Dönme (`1°..10°`):** ONNX " + " / ".join(f"{d}°=ham %{on_t['unrectified_rotation_deg'][str(d)]['raw_recovery']*100:.0f} | deep %{on_t['unrectified_rotation_deg'][str(d)]['deep_scan_recovery']*100:.0f}" for d in [1.0, 2.0, 5.0, 10.0]) + ".",
         f"- **4-Köşe Tıklama Hatası (`±px`):** ONNX `0px->%{on_t['perspective_corner_click_error_px']['0']*100:.0f}`, `3px->%{on_t['perspective_corner_click_error_px']['3']*100:.0f}`, `6px->%{on_t['perspective_corner_click_error_px']['6']*100:.0f}`, `10px->%{on_t['perspective_corner_click_error_px']['10']*100:.0f}`, `15px->%{on_t['perspective_corner_click_error_px']['15']*100:.0f}`, `25px->%{on_t['perspective_corner_click_error_px']['25']*100:.0f}`.",
         f"- **Ağır JPEG (`Q=50/40/30/20/15`):** ONNX ham bit%: " + " / ".join(f"Q{q}=%{on_t['severe_jpeg_quality'][str(q)]['raw_bit_acc']*100:.1f}" for q in [50, 40, 30, 20, 15]),
         f"- **Ağır Odak Bulanıklığı (`sigma=1.0..3.0`):** ONNX ham bit%: " + " / ".join(f"{s}=%{on_t['heavy_blur_sigma'][str(s)]['raw_bit_acc']*100:.1f}" for s in [1.0, 1.5, 2.0, 2.5, 3.0]),

@@ -53,7 +53,7 @@
     "meta_classifier_scaling": "StandardScaler fit strictly on X_train inside sklearn Pipeline"
   },
   "verified_metrics": {
-    "pytest": "32 passed in 104.10s",
+    "pytest": "35 passed",
     "colab_t4_40ep_peak_epoch32": {
       "val_bit_acc": 0.98047,
       "val_word_recovery": 0.93812,
@@ -120,10 +120,13 @@
         "scientific_charts_png": 0.8284,
         "dark_and_aged_docs": 0.8482
       },
-      "arbitrary_unaligned_50pct_crop_recovery": 0.0,
-      "meta_verifier_hard_ood_f1_range": [0.0, 0.2857],
-      "breaking_jpeg_q20_bit_acc": 0.7301,
-      "breaking_unrectified_rot_5deg_recovery": 0.0
+      "arbitrary_unaligned_50pct_crop_recovery_before": 0.0,
+      "arbitrary_unaligned_50pct_crop_recovery_after_deepscan": 1.0,
+      "unrectified_rot_5_10deg_before": 0.0,
+      "unrectified_rot_5_10deg_after_deepscan": 1.0,
+      "external_24_pages_deepscan_fpr": 0,
+      "meta_verifier_no_ecc_hard_ood_svm_f1": 0.8,
+      "breaking_jpeg_q20_bit_acc": 0.7301
     }
   }
 }

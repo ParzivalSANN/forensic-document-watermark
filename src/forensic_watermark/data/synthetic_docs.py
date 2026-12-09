@@ -234,16 +234,51 @@ class SyntheticDocumentGenerator:
         body_paragraphs: Sequence[str] | None = None,
         doc_code: str | None = None,
         split: str = "all",
+        theme: str = "off_white",
     ) -> Image.Image:
-        """Render a synthetic institutional document page with off-white calibration."""
+        """Render a synthetic institutional document page in off_white, pure_white, dark_mode, or aged_textured."""
         rng = random.Random(seed)
-        bg_val = rng.randint(self.off_white_min, self.off_white_max)
-        # Subtle warm/cool paper variation within off-white range
-        bg_color = (
-            max(self.off_white_min, min(self.off_white_max, bg_val + rng.randint(-1, 1))),
-            max(self.off_white_min, min(self.off_white_max, bg_val)),
-            max(self.off_white_min, min(self.off_white_max, bg_val + rng.randint(-2, 1))),
-        )
+        theme_key = (theme or "off_white").lower()
+        if theme_key == "pure_white":
+            bg_val = rng.randint(253, 255)
+            bg_color = (bg_val, bg_val, bg_val)
+            ink = (rng.randint(15, 32), rng.randint(18, 36), rng.randint(24, 42))
+            muted = (90, 98, 112)
+            accent = rng.choice([(165, 28, 36), (26, 68, 128), (30, 100, 72)])
+            rule_color = (180, 186, 196)
+            header_fill = (232, 236, 242)
+            alt_row_fill = (bg_color[0] - 6, bg_color[1] - 6, bg_color[2] - 5)
+        elif theme_key == "dark_mode":
+            bg_val = rng.randint(22, 34)
+            bg_color = (bg_val, bg_val + 2, bg_val + 6)
+            ink = (rng.randint(215, 240), rng.randint(220, 244), rng.randint(228, 248))
+            muted = (150, 162, 180)
+            accent = rng.choice([(110, 180, 250), (120, 220, 175), (245, 130, 130)])
+            rule_color = (70, 78, 92)
+            header_fill = (44, 50, 62)
+            alt_row_fill = (bg_val + 6, bg_val + 8, bg_val + 12)
+        elif theme_key == "aged_textured":
+            bg_color = (rng.randint(216, 234), rng.randint(202, 220), rng.randint(176, 196))
+            ink = (rng.randint(24, 44), rng.randint(22, 40), rng.randint(18, 34))
+            muted = (96, 88, 76)
+            accent = rng.choice([(145, 38, 36), (38, 72, 118), (44, 96, 68)])
+            rule_color = (165, 152, 132)
+            header_fill = (205, 192, 168)
+            alt_row_fill = (bg_color[0] - 8, bg_color[1] - 8, bg_color[2] - 8)
+        else:
+            bg_val = rng.randint(self.off_white_min, self.off_white_max)
+            bg_color = (
+                max(self.off_white_min, min(self.off_white_max, bg_val + rng.randint(-1, 1))),
+                max(self.off_white_min, min(self.off_white_max, bg_val)),
+                max(self.off_white_min, min(self.off_white_max, bg_val + rng.randint(-2, 1))),
+            )
+            ink = (rng.randint(15, 32), rng.randint(18, 36), rng.randint(24, 42))
+            muted = (90, 98, 112)
+            accent = rng.choice([(165, 28, 36), (26, 68, 128), (30, 100, 72)])
+            rule_color = (180, 186, 196)
+            header_fill = (228, 232, 238)
+            alt_row_fill = (bg_color[0] - 5, bg_color[1] - 5, bg_color[2] - 4)
+
         img = Image.new("RGB", (width, height), bg_color)
         draw = ImageDraw.Draw(img)
 
@@ -255,10 +290,7 @@ class SyntheticDocumentGenerator:
         font_body = _load_font(font_path, 20)
         font_small = _load_font(font_path, 16)
 
-        ink = (rng.randint(15, 32), rng.randint(18, 36), rng.randint(24, 42))
-        muted = (90, 98, 112)
-        accent = rng.choice([(165, 28, 36), (26, 68, 128), (30, 100, 72)])
-        rule_color = (180, 186, 196)
+        # Use theme colors initialized above
 
         margin_x = rng.randint(64, 96)
         usable_w = width - 2 * margin_x
@@ -343,7 +375,7 @@ class SyntheticDocumentGenerator:
                 headers = ["Kod", "Bileşen / Kalem", "Tahmini Tutar", "Durum"]
                 row_h = 34
                 x_cur = margin_x
-                draw.rectangle([margin_x, y, width - margin_x, y + row_h], fill=(228, 232, 238), outline=rule_color)
+                draw.rectangle([margin_x, y, width - margin_x, y + row_h], fill=header_fill, outline=rule_color)
                 for h_txt, cw in zip(headers, col_w):
                     draw.text((x_cur + 8, y + 7), h_txt, fill=ink, font=font_small)
                     x_cur += cw
@@ -352,7 +384,7 @@ class SyntheticDocumentGenerator:
                 for r_idx, row in enumerate(rows):
                     if y + row_h > height - 140:
                         break
-                    fill_c = bg_color if r_idx % 2 == 0 else (bg_color[0] - 5, bg_color[1] - 5, bg_color[2] - 4)
+                    fill_c = bg_color if r_idx % 2 == 0 else alt_row_fill
                     draw.rectangle([margin_x, y, width - margin_x, y + row_h], fill=fill_c, outline=rule_color)
                     x_cur = margin_x
                     for cell, cw in zip(row, col_w):
@@ -371,7 +403,23 @@ class SyntheticDocumentGenerator:
             font=font_small,
         )
         draw.text((width - margin_x - 110, footer_y + 16), "Sayfa 1 / 1", fill=muted, font=font_small)
+        if theme_key == "aged_textured":
+            np_rng = np.random.default_rng(seed + 777)
+            arr = np.asarray(img, dtype=np.float32) + np_rng.normal(0.0, 4.5, size=(height, width, 3)).astype(np.float32)
+            return Image.fromarray(np.clip(np.round(arr), 0, 255).astype(np.uint8))
         return img
+
+    @staticmethod
+    def sample_theme_for_seed(seed: int) -> str:
+        """Deterministically sample a visual document theme (65% off_white, 15% pure_white, 10% dark_mode, 10% aged_textured)."""
+        p = random.Random(seed ^ 0x5A17).random()
+        if p < 0.65:
+            return "off_white"
+        if p < 0.80:
+            return "pure_white"
+        if p < 0.90:
+            return "dark_mode"
+        return "aged_textured"
 
     def extract_blocks(
         self,
@@ -426,6 +474,7 @@ class SyntheticDocumentGenerator:
         split: tuple[float, float, float] = (0.8, 0.1, 0.1),
         tile_size: int = 256,
         seed: int = 42,
+        multi_domain: bool = False,
     ) -> dict[str, int]:
         """Generate synthetic pages, split at PAGE level, then save 256x256 blocks."""
         out = Path(output_dir)
@@ -449,7 +498,9 @@ class SyntheticDocumentGenerator:
             split_dir.mkdir(parents=True, exist_ok=True)
             block_counter = 0
             for p_idx in indices:
-                page = self.generate_page(seed=seed * 10007 + p_idx, split=split_name)
+                p_seed = seed * 10007 + p_idx
+                theme = self.sample_theme_for_seed(p_seed) if (multi_domain and split_name == "train") else "off_white"
+                page = self.generate_page(seed=p_seed, split=split_name, theme=theme)
                 blocks = self.extract_blocks(
                     page,
                     tile_size=tile_size,
@@ -489,6 +540,7 @@ class SyntheticDocBlockDataset(Dataset):
         off_white_max: int = 250,
         seed: int = 42,
         use_ecc: bool = True,
+        multi_domain: bool = False,
     ) -> None:
         self.split = split
         self.on_the_fly = on_the_fly
@@ -496,6 +548,7 @@ class SyntheticDocBlockDataset(Dataset):
         self.tile_size = tile_size
         self.seed = seed
         self.use_ecc = use_ecc
+        self.multi_domain = multi_domain
         self.generator = SyntheticDocumentGenerator(off_white_min=off_white_min, off_white_max=off_white_max)
         self.files: list[Path] = []
 
@@ -514,7 +567,12 @@ class SyntheticDocBlockDataset(Dataset):
         if self.on_the_fly:
             split_offset = {"train": 0, "val": 100_000, "test": 200_000}.get(self.split, 300_000)
             page_seed = self.seed + split_offset + (idx // 8)
-            page = self.generator.generate_page(seed=page_seed, split=self.split)
+            theme = (
+                self.generator.sample_theme_for_seed(page_seed)
+                if (self.multi_domain and self.split == "train")
+                else "off_white"
+            )
+            page = self.generator.generate_page(seed=page_seed, split=self.split, theme=theme)
             blocks = self.generator.extract_blocks(
                 page,
                 tile_size=self.tile_size,

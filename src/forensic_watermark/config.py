@@ -20,6 +20,7 @@ class DataConfig:
     train_split: float = 0.8
     val_split: float = 0.1
     test_split: float = 0.1
+    multi_domain: bool = True
 
 
 @dataclass
