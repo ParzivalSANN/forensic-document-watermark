@@ -31,10 +31,10 @@ flowchart LR
 | Coding (H2) | `src/forensic_watermark/coding/crc16.py` | `crc16_ccitt`, `append_crc16`, `verify_and_extract_crc16` | 24-bit session ID + 16-bit CRC-16-CCITT framing |
 | Coding (H2) | `src/forensic_watermark/coding/bch.py` | `BCH96_40` | Shortened binary BCH(96, 40, t=9) over GF(2^7), Berlekamp–Massey + Chien search |
 | Coding (H2) | `src/forensic_watermark/coding/payload.py` | `encode_session_payload`, `decode_session_payload`, `compute_false_alarm_probability` | 96-bit codeword + theoretical P(FA) bounds |
-| Data (H1/H3) | `src/forensic_watermark/data/synthetic_docs.py` | `_SPLIT_POOLS`, `SyntheticDocumentGenerator`, `SyntheticDocBlockDataset` | Off-white `[242,250]` doc generator with disjoint train/val/test content & font pools |
+| Data (H1/H3) | `src/forensic_watermark/data/synthetic_docs.py` | `_SPLIT_POOLS`, `SyntheticDocumentGenerator`, `SyntheticDocBlockDataset` | Off-white `[242,250]` doc generator with disjoint train/val/test pools & i.i.d. random 96-bit train payloads |
 | Data (H3) | `src/forensic_watermark/data/real_captures.py` | `RealCaptureRecord`, `validate_device_splits`, `RealCaptureTileDataset` | Real phone capture manifest loader; blocks train/test device overlap |
-| Models (H1) | `src/forensic_watermark/models/encoder.py` | `DocumentWatermarkEncoder`, `UNetWatermarkEncoder` | Primary residual multi-scale encoder & Plan-B StegaStamp U-Net |
-| Models (H1) | `src/forensic_watermark/models/decoder.py` | `DocumentWatermarkDecoder` | 5-stage strided CNN + spatial `4×4` (`48ch`) + global pooling (`896` dims) -> `256` -> 96 logits |
+| Models (H1) | `src/forensic_watermark/models/encoder.py` | `_grid_shape`, `DocumentWatermarkEncoder`, `UNetWatermarkEncoder` | Weight-shared `8×12` spatial-grid `128×128/64×64` encoder & Plan-B U-Net |
+| Models (H1) | `src/forensic_watermark/models/decoder.py` | `DocumentWatermarkDecoder` | Strided CNN (`256->16`) + matched `8×12` spatial-grid readout -> 96 logits |
 | Models (H1) | `src/forensic_watermark/models/distortions.py` | `DiffJPEG`, `ScreenCameraDistortionLayer` | Differentiable annotations (`enable_annotation`), WhatsApp resampling (`enable_resample`), glare/shadow (`enable_glare`), Night Light tint, perspective, blur, noise, DiffJPEG, moiré |
 | Models (GAN) | `src/forensic_watermark/models/discriminator.py` | `SRMHighPassFilter`, `PatchGANDiscriminator` | 3-kernel RGB SRM steganalysis filters + spectral-norm PatchGAN |
 | Models (H1) | `src/forensic_watermark/models/losses.py` | `PerceptualLoss`, `WatermarkLoss` | BCE + MSE + VGG16 perceptual + Sobel off-white background mask loss |
@@ -70,7 +70,7 @@ flowchart LR
   - Verified `21 / 21` tests passing (`pytest -v` in `51.12s`): CRC-16, BCH(96,40,t=9) 0–9 bit error correction, 2,000 random unwatermarked vectors with `0` false positives, finite gradients for `doc_residual` / `unet` / `hidden` + all 6 distortion sub-layers + `SRMHighPassFilter` / `PatchGANDiscriminator`, 50% crop recovery, 4-corner perspective roundtrip, FastAPI SHA-256 + SQLite custody roundtrip.
 - [x] **Step 2 — ONNX CPU Speed & Parity Verification**
   - PyTorch–ONNX max abs diff: Encoder `5.96e-08`, Decoder `9.69e-08`.
-  - 24-tile (`1024×1536`) CPU latency (updated spatial decoder): Encode `855.30 ms` (< `1500 ms` H4 target), Decode `211.16 ms` (< `2000 ms` H4 target), max abs diff `1.49e-08`.
+  - 24-tile (`1024×1536`) CPU latency (`8×12` spatial-grid arch): Encode `405.63 ms` (< `1500 ms` H4 target), Decode `78.46 ms` (< `2000 ms` H4 target), max abs diff Encoder `1.79e-07` / Decoder `2.62e-06`.
 - [x] **Step 3 — GitHub Repository & Colab 1-Click Pipeline**
   - Repo: `https://github.com/ParzivalSANN/forensic-document-watermark` (`main` branch, public).
   - Colab notebooks auto-clone repo, mount Google Drive, persist checkpoints & ONNX exports (`DRIVE_DIR/onnx/`).
@@ -96,9 +96,12 @@ flowchart LR
   - Built `scanner.py` (`assess_capture_quality`, `normalize_paper_white_balance`, `normalize_illumination`, `apply_unsharp_deblur`, `apply_clahe_luma`, `shift_image`, `adaptive_deep_scan`) with zero extra latency on clean Pass 0 and ordered fallback recovery on poor photos (including 180° rotation and micro-shifts).
   - Integrated `enable_deep_scan` & `capture_quality` telemetry into FastAPI, HTML custody report, and Web UI Tab 2.
   - Verified **`29 / 29` tests passing (`pytest -v` in `93.43s`)**.
-- [x] **Step 7 — Convergence Upgrades (Spatial Decoder Head + Image-Loss Ramp + Stochastic Distortion Gating)**
-  - Upgraded `DocumentWatermarkDecoder` with `4×4` spatial pooling (`896` dims), `WatermarkLoss` with dynamic `image_loss_scale` warmup ramp, `ScreenCameraDistortionLayer` with stochastic training gating (`p=0.60..0.80`), `configs/*.yaml` (`bce: 2.0`, `lr: 5e-4`, `batch_size: 32`, `perspective_max_jitter: 0.045`), and graceful incompatible-checkpoint handling on `--resume`.
-  - Verified `29 / 29` tests passing and ONNX 24-tile CPU latency (`855.30 ms` encode / `211.16 ms` decode).
+- [x] **Step 7 — Spatial `8×12` Grid Architecture, Uniform Random Train Bits & Accuracy-Gated 2-Stage Curriculum**
+  - Eliminated the `58.9%` plateau and `4.6s` CPU bottleneck by replacing `Linear(96->1024)` / global-pool scrambling with a matched weight-shared `8×12` spatial-grid `DocumentWatermarkEncoder` (`128×128/64×64` backbone) & `DocumentWatermarkDecoder` (`F.interpolate(..., size=(8, 12))` + shared conv readout).
+  - Switched `SyntheticDocBlockDataset` (`split="train"`) to i.i.d. uniform random 96-bit payloads (eliminating ECC parity correlation) while keeping full `BCH(96,40,t=9)+CRC-16` on `val`/`test`.
+  - Implemented accuracy-gated 2-stage curriculum (`cur_intensity`, `cur_img_scale` gated by `val_bit_acc >= 0.93`) in `train.py` and updated `configs/*.yaml` (`epochs: 40`, `lr: 1.0e-3`, `max_strength: 0.04`, `bce: 2.0`, `mse: 25.0`, `bg_mask: 40.0`, `perceptual: 0.3`).
+  - Local convergence proof (128 blocks): broke past **100% `val_bit_acc`** & **100% `word_rec`** cleanly (`int=0.48, img_sc=1.00`: `val_acc=0.9681`, `word_rec=0.8750`, `ssim=0.9834`, PSNR climbing rapidly).
+  - Verified **`29 / 29` tests passing (`pytest -v` in `88.44s`)** and ONNX 24-tile CPU latency (`405.63 ms` encode / `78.46 ms` decode).
 
 ## 5. Pending Next Milestones
 

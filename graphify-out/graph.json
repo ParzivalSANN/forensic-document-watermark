@@ -51,9 +51,9 @@
     "meta_classifier_scaling": "StandardScaler fit strictly on X_train inside sklearn Pipeline"
   },
   "verified_metrics": {
-    "pytest": "29 passed in 93.43s",
-    "onnx_cpu_24tiles_encode_ms": 855.3,
-    "onnx_cpu_24tiles_decode_ms": 211.16,
+    "pytest": "29 passed in 88.44s",
+    "onnx_cpu_24tiles_encode_ms": 405.63,
+    "onnx_cpu_24tiles_decode_ms": 78.46,
     "meta_verifier_dwt_dct_best": {
       "model": "ExtraTrees",
       "f1": 0.9667,

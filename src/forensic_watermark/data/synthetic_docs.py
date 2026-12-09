@@ -532,15 +532,16 @@ class SyntheticDocBlockDataset(Dataset):
 
         if self.split == "train":
             session_id = random.randint(1, (1 << 24) - 1)
+            # Train on i.i.d. uniform random 96-bit vectors to prevent ECC parity correlation plateaus
+            codeword = np.random.randint(0, 2, size=96, dtype=np.uint8)
         else:
             rng = random.Random(self.seed * 7919 + idx)
             session_id = rng.randint(1, (1 << 24) - 1)
-
-        if self.use_ecc:
-            codeword = encode_session_payload(session_id)
-        else:
-            rng_raw = np.random.default_rng(session_id)
-            codeword = rng_raw.integers(0, 2, size=96, dtype=np.uint8)
+            if self.use_ecc:
+                codeword = encode_session_payload(session_id)
+            else:
+                rng_raw = np.random.default_rng(session_id)
+                codeword = rng_raw.integers(0, 2, size=96, dtype=np.uint8)
 
         msg_tensor = torch.from_numpy(codeword.astype(np.float32))
         return img_tensor, msg_tensor, session_id

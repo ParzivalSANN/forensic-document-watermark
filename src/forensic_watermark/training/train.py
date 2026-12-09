@@ -59,15 +59,15 @@ def _evaluate_val(
             ssims.append(compute_ssim(images, wm))
 
             preds = (logits.cpu().numpy() > 0.0).astype(np.uint8)
-            for row_bits, sid in zip(preds, sids):
+            tgts_np = msgs.cpu().numpy().astype(np.uint8)
+            for row_bits, row_tgt, sid in zip(preds, tgts_np, sids):
                 word_total += 1
                 if use_ecc:
                     dec = decode_session_payload(row_bits)
                     if dec.valid and dec.session_id == int(sid):
                         word_ok += 1
                 else:
-                    # Without ECC, exact 96-bit match required
-                    if np.array_equal(row_bits, msgs[word_total % len(msgs)].cpu().numpy().astype(np.uint8)):
+                    if np.array_equal(row_bits, row_tgt):
                         word_ok += 1
 
     return {
@@ -177,6 +177,8 @@ def run_training(
 
     start_epoch = 0
     best_score = -1.0
+    cur_intensity = 0.0
+    cur_img_scale = 0.02
     history: list[dict[str, Any]] = []
 
     if resume_path is not None and Path(resume_path).is_file():
@@ -193,10 +195,14 @@ def run_training(
                 disc_opt.load_state_dict(ckpt["disc_optimizer"])
             start_epoch = int(ckpt["epoch"]) + 1
             best_score = float(ckpt.get("best_score", -1.0))
+            cur_intensity = float(ckpt.get("cur_intensity", cur_intensity))
+            cur_img_scale = float(ckpt.get("cur_img_scale", cur_img_scale))
         except RuntimeError as exc:
             print(f"[Resume Warning] Incompatible checkpoint ignored ({exc}); starting fresh.", flush=True)
             start_epoch = 0
             best_score = -1.0
+            cur_intensity = 0.0
+            cur_img_scale = 0.02
 
     csv_path = out_dir / "metrics.csv"
     write_header = not csv_path.exists() or start_epoch == 0
@@ -211,12 +217,8 @@ def run_training(
 
     for epoch in range(start_epoch, cfg.training.epochs):
         t0 = time.perf_counter()
-        intensity = compute_curriculum_intensity(
-            epoch,
-            cfg.training.curriculum_warmup_epochs,
-            cfg.training.curriculum_ramp_epochs,
-        )
-        img_loss_scale = min(1.0, 0.15 + 0.85 * (epoch / float(max(1, cfg.training.curriculum_warmup_epochs))))
+        intensity = cur_intensity
+        img_loss_scale = cur_img_scale
         system.train()
         if disc is not None:
             disc.train()
@@ -280,6 +282,7 @@ def run_training(
         row = {
             "epoch": epoch,
             "intensity": round(intensity, 3),
+            "img_scale": round(img_loss_scale, 3),
             "train_loss": round(float(np.mean(train_losses)), 5),
             "train_bit_acc": round(float(np.mean(train_accs)), 5),
             "train_loss_d": round(float(np.mean(train_d_losses)), 5) if train_d_losses else 0.0,
@@ -292,6 +295,15 @@ def run_training(
             "elapsed_s": round(elapsed_s, 2),
         }
         history.append(row)
+
+        # Accuracy-gated 2-stage curriculum progression for next epoch
+        if val_metrics["val_bit_acc"] >= 0.93:
+            cur_intensity = min(1.0, cur_intensity + 0.08)
+            cur_img_scale = min(1.0, cur_img_scale + 0.20)
+        elif val_metrics["val_bit_acc"] >= 0.85:
+            cur_img_scale = min(1.0, cur_img_scale + 0.04)
+        elif cur_img_scale > 0.10:
+            cur_img_scale = max(0.02, cur_img_scale * 0.85)
 
         with open(csv_path, "a" if not write_header else "w", encoding="utf-8", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=list(row.keys()))
@@ -313,6 +325,8 @@ def run_training(
             "scheduler": scheduler.state_dict(),
             "scaler": scaler.state_dict(),
             "best_score": max(best_score, score),
+            "cur_intensity": cur_intensity,
+            "cur_img_scale": cur_img_scale,
             "config": cfg.to_dict(),
             "metrics": row,
         }
@@ -325,7 +339,7 @@ def run_training(
             torch.save(ckpt_payload, out_dir / "best.pt")
 
         print(
-            f"[Epoch {epoch + 1}/{cfg.training.epochs}] int={intensity:.2f} "
+            f"[Epoch {epoch + 1}/{cfg.training.epochs}] int={intensity:.2f} img_sc={img_loss_scale:.2f} "
             f"train_acc={row['train_bit_acc']:.4f} val_acc={row['val_bit_acc']:.4f} "
             f"word_rec={row['val_word_recovery']:.4f} psnr={row['val_psnr']:.2f}dB "
             f"ssim={row['val_ssim']:.4f} ({elapsed_s:.1f}s)",

@@ -16,15 +16,15 @@ data:
   test_split: 0.1
 
 model:
-  max_strength: 0.08
+  max_strength: 0.04
   base_channels: 24
   hidden_channels: 48
 
 loss:
   bce: 2.0
-  mse: 1.5
-  perceptual: 0.5
-  bg_mask: 2.0
+  mse: 25.0
+  perceptual: 0.3
+  bg_mask: 40.0
   w_bg: 3.0
   w_edge: 0.5
   use_perceptual: true
@@ -52,9 +52,9 @@ gan:
   use_srm: true
 
 training:
-  epochs: 30
+  epochs: 40
   batch_size: 32
-  lr: 5.0e-4
+  lr: 1.0e-3
   weight_decay: 1.0e-5
   amp: true
   curriculum_warmup_epochs: 3

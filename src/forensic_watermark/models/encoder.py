@@ -1,6 +1,8 @@
-"""Watermark encoder architectures: primary DocumentWatermarkEncoder and Plan-B UNetWatermarkEncoder."""
+"""Watermark encoder architectures: primary spatial-grid DocumentWatermarkEncoder and Plan-B UNetWatermarkEncoder."""
 
 from __future__ import annotations
+
+import math
 
 import torch
 import torch.nn as nn
@@ -9,8 +11,18 @@ import torch.nn.functional as F
 from .blocks import ConvBNReLU, ResidualBlock
 
 
+def _grid_shape(message_bits: int) -> tuple[int, int]:
+    """Return (grid_h, grid_w) factor pair with grid_h * grid_w == message_bits."""
+    if message_bits == 96:
+        return (8, 12)
+    h = math.isqrt(message_bits)
+    while h > 1 and (message_bits % h) != 0:
+        h -= 1
+    return (h, message_bits // h)
+
+
 class DocumentWatermarkEncoder(nn.Module):
-    """Lightweight multi-scale residual encoder tuned for document images and fast CPU ONNX inference."""
+    """Weight-shared 8x12 spatial-grid residual encoder tuned for fast convergence and fast CPU ONNX inference."""
 
     def __init__(
         self,
@@ -22,20 +34,17 @@ class DocumentWatermarkEncoder(nn.Module):
         super().__init__()
         self.message_bits = message_bits
         self.max_strength = max_strength
+        self.grid_h, self.grid_w = _grid_shape(message_bits)
 
-        # Message projection: [B, 96] -> [B, 16, 8, 8]
-        self.msg_fc = nn.Sequential(
-            nn.Linear(message_bits, 256),
-            nn.ReLU(inplace=True),
-            nn.Linear(256, 16 * 8 * 8),
-            nn.ReLU(inplace=True),
+        # Shared spatial pattern synthesizer on the [B, 1, grid_h, grid_w] message grid
+        self.msg_conv = nn.Sequential(
+            ConvBNReLU(1, 16, kernel_size=3, stride=1, padding=1),
+            ConvBNReLU(16, 16, kernel_size=3, stride=1, padding=1),
         )
-        self.msg_fine = nn.Conv2d(16, 8, kernel_size=3, padding=1)
 
-        # Downsampling stem: 256 -> 128 -> 64
-        self.stem = ConvBNReLU(3, base_channels, 3, stride=1)
-        self.down1 = ConvBNReLU(base_channels, 32, 3, stride=2)
-        self.down2 = ConvBNReLU(32, hidden_channels, 3, stride=2)
+        # Fast CPU-friendly encoder backbone: 256 -> 128 -> 64
+        self.stem = ConvBNReLU(3, base_channels, 3, stride=2)
+        self.down1 = ConvBNReLU(base_channels, hidden_channels, 3, stride=2)
 
         # Bottleneck fusion at 64x64
         self.fuse = ConvBNReLU(hidden_channels + 16, hidden_channels, 3, stride=1)
@@ -45,36 +54,32 @@ class DocumentWatermarkEncoder(nn.Module):
             ResidualBlock(hidden_channels),
         )
 
-        # Upsampling decoder with skip connections: 64 -> 128 -> 256
-        self.up1 = ConvBNReLU(hidden_channels + 32, 32, 3, stride=1)
-        self.up2 = ConvBNReLU(32 + base_channels + 8, base_channels, 3, stride=1)
-
-        self.head = nn.Sequential(
-            ConvBNReLU(base_channels, base_channels, 3, stride=1),
-            nn.Conv2d(base_channels, 3, kernel_size=3, padding=1),
-        )
+        # Upsampling decoder at 128x128 with skip connections + spatial message residual
+        self.up1 = ConvBNReLU(hidden_channels + base_channels + 16, base_channels, 3, stride=1)
+        self.up_res = ResidualBlock(base_channels)
+        self.head = nn.Conv2d(base_channels, 3, kernel_size=3, padding=1)
 
     def forward(self, image: torch.Tensor, message: torch.Tensor) -> torch.Tensor:
-        """Embed 96-bit message into image [B, 3, H, W] in [0, 1]."""
+        """Embed message_bits into image [B, 3, H, W] in [0, 1] via weight-shared 2D spatial grid."""
         h, w = image.shape[-2], image.shape[-1]
-        msg_spatial_8 = self.msg_fc(message).view(-1, 16, 8, 8)
-        msg_64 = F.interpolate(msg_spatial_8, size=(h // 4, w // 4), mode="bilinear", align_corners=False)
-        msg_256 = F.interpolate(self.msg_fine(msg_spatial_8), size=(h, w), mode="bilinear", align_corners=False)
+        m_signed = (message * 2.0 - 1.0).view(-1, 1, self.grid_h, self.grid_w)
+        msg_feat = self.msg_conv(m_signed)
+        msg_64 = F.interpolate(msg_feat, size=(h // 4, w // 4), mode="bilinear", align_corners=False)
+        msg_128 = F.interpolate(msg_feat, size=(h // 2, w // 2), mode="bilinear", align_corners=False)
 
-        f0 = self.stem(image)
-        f1 = self.down1(f0)
-        f2 = self.down2(f1)
+        f1 = self.stem(image)     # [B, C1, H/2, W/2]
+        f2 = self.down1(f1)       # [B, C2, H/4, W/4]
 
         x = self.fuse(torch.cat([f2, msg_64], dim=1))
         x = self.res_blocks(x)
 
         x = F.interpolate(x, size=f1.shape[-2:], mode="bilinear", align_corners=False)
-        x = self.up1(torch.cat([x, f1], dim=1))
+        x = self.up1(torch.cat([x, f1, msg_128], dim=1))
+        x = self.up_res(x)
 
-        x = F.interpolate(x, size=f0.shape[-2:], mode="bilinear", align_corners=False)
-        x = self.up2(torch.cat([x, f0, msg_256], dim=1))
-
-        delta = self.max_strength * torch.tanh(self.head(x))
+        delta_half = self.head(x)
+        delta_full = F.interpolate(delta_half, size=(h, w), mode="bilinear", align_corners=False)
+        delta = self.max_strength * torch.tanh(delta_full)
         return torch.clamp(image + delta, 0.0, 1.0)
 
 
