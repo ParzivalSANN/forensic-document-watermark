@@ -31,7 +31,7 @@ from ..forensics.explainability import (
 )
 from ..forensics.occlusion_detector import apply_exam_annotations, detect_document_modifications
 from ..pipeline.onnx_runtime import DWTDCTEngine, ONNXWatermarkEngine
-from ..pipeline.perspective import rectify_document, suggest_document_corners
+from ..pipeline.perspective import order_corners, rectify_document, suggest_document_corners
 from ..pipeline.scanner import adaptive_deep_scan
 from ..pipeline.tiling import embed_tiled_page
 from .database import ForensicDatabase
@@ -247,14 +247,56 @@ class ForensicWatermarkService:
         if corners is None:
             corners = [[0.0, 0.0], [float(w - 1), 0.0], [float(w - 1), float(h - 1)], [0.0, float(h - 1)]]
 
-        rectified = rectify_document(rgb, corners, output_size=(1024, 1536))
-        engine = self.resolve_engine(engine_name)
-        decode_res, scan_pass_used, capture_quality = adaptive_deep_scan(
-            rectified_rgb=rectified,
-            block_decoder_fn=engine.decode_tiles,
-            enable_phase_search=enable_phase_search,
-            enable_deep_scan=enable_deep_scan,
+        ordered = order_corners(corners)
+        full_ref = np.array(
+            [[0.0, 0.0], [float(w - 1), 0.0], [float(w - 1), float(h - 1)], [0.0, float(h - 1)]],
+            dtype=np.float32,
         )
+        is_full_frame = bool(np.max(np.abs(ordered - full_ref)) <= 3.5)
+        is_partial_crop = is_full_frame and (256 <= w <= 1024) and (256 <= h <= 1536) and (w < 980 or h < 1480)
+
+        engine = self.resolve_engine(engine_name)
+        if is_partial_crop:
+            rectified = rgb
+            decode_res, scan_pass_used, capture_quality = adaptive_deep_scan(
+                rectified_rgb=rectified,
+                block_decoder_fn=engine.decode_tiles,
+                enable_phase_search=enable_phase_search,
+                enable_deep_scan=enable_deep_scan,
+            )
+            if decode_res.verdict == "NO_WATERMARK_DETECTED":
+                alt_rect = rectify_document(rgb, corners, output_size=(1024, 1536))
+                alt_dec, alt_pass, alt_qual = adaptive_deep_scan(
+                    rectified_rgb=alt_rect,
+                    block_decoder_fn=engine.decode_tiles,
+                    enable_phase_search=enable_phase_search,
+                    enable_deep_scan=enable_deep_scan,
+                )
+                if alt_dec.verdict != "NO_WATERMARK_DETECTED":
+                    rectified, decode_res, scan_pass_used, capture_quality = alt_rect, alt_dec, alt_pass, alt_qual
+        else:
+            rectified = rectify_document(rgb, corners, output_size=(1024, 1536))
+            decode_res, scan_pass_used, capture_quality = adaptive_deep_scan(
+                rectified_rgb=rectified,
+                block_decoder_fn=engine.decode_tiles,
+                enable_phase_search=enable_phase_search,
+                enable_deep_scan=enable_deep_scan,
+            )
+            if (
+                decode_res.verdict == "NO_WATERMARK_DETECTED"
+                and is_full_frame
+                and (256 <= min(h, w))
+                and (max(h, w) <= 1600)
+                and (h, w) != (1536, 1024)
+            ):
+                alt_dec, alt_pass, alt_qual = adaptive_deep_scan(
+                    rectified_rgb=rgb,
+                    block_decoder_fn=engine.decode_tiles,
+                    enable_phase_search=enable_phase_search,
+                    enable_deep_scan=enable_deep_scan,
+                )
+                if alt_dec.verdict != "NO_WATERMARK_DETECTED":
+                    rectified, decode_res, scan_pass_used, capture_quality = rgb, alt_dec, f"{alt_pass}+native", alt_qual
         mod_report = detect_document_modifications(
             rectified_rgb=rectified,
             tile_diagnostics=decode_res.tile_diagnostics,

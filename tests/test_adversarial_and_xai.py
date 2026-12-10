@@ -179,3 +179,56 @@ def test_server_adversarial_h3_and_academic_routes(tmp_path: Path):
     assert r2.status_code == 200
     assert r2.json()["device_disjoint_ok"] is False
     assert r2.json()["leakage_warning"] is not None
+
+
+def test_server_end_to_end_bad_photo_180_and_partial_crop_with_detect_corners(tmp_path: Path):
+    """Regression test: suggest_document_corners + full-frame partial crop must recover exact session ID."""
+    import json
+
+    app = create_app(db_path=tmp_path / "test_reg.db")
+    app.state.service.h3_dir = tmp_path / "h3_captures"
+    client = TestClient(app)
+
+    res_view = client.post(
+        "/api/sessions/view",
+        data={"user_id": "regression@kurum.local", "document_id": "DOC-2026-FIN", "engine": "auto"},
+    )
+    assert res_view.status_code == 200
+    v = res_view.json()
+    sid = v["session_id"]
+    wm_bytes = base64.b64decode(v["watermarked_image_b64"])
+
+    for atk_name in ("bad_photo_180", "crop_50pct_arbitrary"):
+        atk = client.post(
+            "/api/demo/simulate-attack",
+            files={"file": ("wm.png", wm_bytes, "image/png")},
+            data={"attack_type": atk_name, "engine": "auto", "seed": "42"},
+        )
+        assert atk.status_code == 200
+        atk_bytes = base64.b64decode(atk.json()["attacked_image_b64"])
+
+        dc = client.post("/api/analyze/detect-corners", files={"file": ("atk.png", atk_bytes, "image/png")})
+        assert dc.status_code == 200
+        corners = dc.json()["corners"]
+
+        an = client.post(
+            "/api/analyze/forensic",
+            files={"file": ("atk.png", atk_bytes, "image/png")},
+            data={
+                "analyst_id": "uzman",
+                "engine": "auto",
+                "corners_json": json.dumps(corners),
+                "enable_phase_search": "true",
+                "enable_deep_scan": "true",
+            },
+        )
+        assert an.status_code == 200
+        dec = an.json()["decode_result"]
+        assert dec["crc_valid"] is True, f"{atk_name} failed crc_valid: {dec['verdict']}"
+        assert dec["session_id"] == sid
+        assert dec["verdict"] in {
+            "HIGH_CONFIDENCE_MATCH",
+            "MODERATE_CONFIDENCE_MATCH",
+            "DEFINITE_MATCH",
+            "PROBABLE_MATCH",
+        }

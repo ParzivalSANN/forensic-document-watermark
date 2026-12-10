@@ -47,7 +47,7 @@ def rectify_document(
     return rectified
 
 
-def _quad_score(pts: np.ndarray, img_w: int, img_h: int) -> float:
+def _quad_score(pts: np.ndarray, img_w: int, img_h: int, gray_small: np.ndarray | None = None, scale: float = 1.0) -> float:
     area = float(cv2.contourArea(pts.astype(np.float32)))
     frac = area / float(max(1, img_w * img_h))
     if not (0.15 <= frac <= 0.97):
@@ -64,7 +64,15 @@ def _quad_score(pts: np.ndarray, img_w: int, img_h: int) -> float:
     aspect = avg_w / avg_h
     if not (0.35 <= aspect <= 2.50):
         return -1.0
-    # Prefer large well-proportioned quadrilaterals
+    if gray_small is not None:
+        mask = np.zeros(gray_small.shape[:2], dtype=np.uint8)
+        cv2.fillConvexPoly(mask, np.round(ordered * scale).astype(np.int32), 255)
+        inside = gray_small[mask == 255]
+        outside = gray_small[mask == 0]
+        if inside.size < 32 or outside.size < 32:
+            return -1.0
+        if abs(float(np.median(inside)) - float(np.median(outside))) < 25.0:
+            return -1.0
     return frac
 
 
@@ -89,19 +97,31 @@ def _extract_quad_candidates(binary_mask: np.ndarray, scale: float) -> list[np.n
 
 
 def suggest_document_corners(image_rgb: np.ndarray) -> list[list[float]]:
-    """Detect likely document quadrilateral corners using multi-pass Canny + Otsu convex hulls."""
+    """Detect document corners when shot on a contrasting background; otherwise keep full frame."""
     h, w = image_rgb.shape[:2]
-    fallback = [
-        [round(w * 0.08, 1), round(h * 0.08, 1)],
-        [round(w * 0.92, 1), round(h * 0.08, 1)],
-        [round(w * 0.92, 1), round(h * 0.92, 1)],
-        [round(w * 0.08, 1), round(h * 0.92, 1)],
+    full_frame = [
+        [0.0, 0.0],
+        [float(w - 1), 0.0],
+        [float(w - 1), float(h - 1)],
+        [0.0, float(h - 1)],
     ]
 
     try:
         scale = min(1.0, 800.0 / max(h, w))
         small = cv2.resize(image_rgb, (int(w * scale), int(h * scale))) if scale < 1.0 else image_rgb
         gray = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
+
+        # If outer page border is already bright and uniform (scanned doc, screenshot, yellowed photo), keep full frame
+        pad = min(16, max(4, min(gray.shape[:2]) // 20))
+        border = np.concatenate([
+            gray[:pad, :].ravel(),
+            gray[-pad:, :].ravel(),
+            gray[:, :pad].ravel(),
+            gray[:, -pad:].ravel(),
+        ])
+        if float(np.median(border)) >= 175.0 and float(np.std(border)) < 38.0:
+            return full_frame
+
         blurred = cv2.GaussianBlur(gray, (5, 5), 0)
 
         # Pass 1: Morphological Canny edge map
@@ -121,7 +141,7 @@ def suggest_document_corners(image_rgb: np.ndarray) -> list[list[float]]:
         best_score = -1.0
         best_pts: np.ndarray | None = None
         for cand in candidates:
-            sc = _quad_score(cand, w, h)
+            sc = _quad_score(cand, w, h, gray_small=gray, scale=scale)
             if sc > best_score:
                 best_score = sc
                 best_pts = cand
@@ -134,4 +154,4 @@ def suggest_document_corners(image_rgb: np.ndarray) -> list[list[float]]:
     except Exception:
         pass
 
-    return fallback
+    return full_frame

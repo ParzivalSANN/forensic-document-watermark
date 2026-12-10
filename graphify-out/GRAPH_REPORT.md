@@ -152,8 +152,11 @@ flowchart LR
     - Upgraded `suggest_document_corners` with Canny + Otsu + inverted-Otsu convex hulls & `minAreaRect` quad scoring.
     - Added FastAPI endpoints: `POST /api/demo/simulate-attack` (8 realistic/adversarial attacks), `POST /api/h3/save-capture`, `GET /api/h3/manifest` (device-disjoint validation), `GET /api/academic/summary`, plus ENFSI LR & collusion fields in HTML custody reports.
   - **Colab Experiment Notebook (`notebooks/02_experiments_ablations_eval.ipynb`, `23` cells):** Added `unet_plan_b`, `multi_domain`, GAN ONNX export, **FUNSD** external real scanned forms zero-shot OOD evaluation + FPR, and SRM Steganalysis (`doc_residual` vs `with_gan_srm`) + LaTeX generation.
-  - **Google Stitch + Unslop Web UI Redesign (`src/forensic_watermark/server/static/`):** Built cohesive Archival Laboratory UI (`#f5f6f8` / `#ffffff` / `#dfe4ec` hairlines / `#1b4d7a` cobalt accent, `Inter` + `JetBrains Mono`, `16px` crisp SVG line icons, zero gradients/glows/emojis) with 5 tabs (`1. Oturum & Gömme` + `×20` Residual layer + 8-attack simulator, `2. Adli Analiz & XAI` + ENFSI LR + Collusion card + BCH Confidence Heatmap toggle, `3. Delil Zinciri & Günlükler`, `4. H3 Saha Çekimi` live photo saver + `manifest.csv` builder, `5. Akademik Kıyaslama` dashboard).
-  - Verified **`39 / 39` tests passing (`pytest -v` in `194.84s`)** including `tests/test_adversarial_and_xai.py`.
+  - **Google Stitch + Cyber-Forensic Studio Web UI & Realistic Academic Reporting (`src/forensic_watermark/server/static/`, `perspective.py`, `service.py`):**
+    - Redesigned 5-tab animated Cyber-Forensic Studio UI (`#060a13` glassmorphic canvas, laser scan overlay, animated SVG confidence ring, plain-Turkish jargon-free UX with expandable expert/academic drawer).
+    - Replaced misleading saturated binary `F1=1.0000` Tab 5 display with realistic multi-class & OOD columns (`5-class accuracy 91.15%–93.75%`, `5-class macro F1 0.7721–0.8454`, `Hard-OOD no-ECC F1 0.00–0.80`, `pixel-only F1 0.5524–0.6786`), and aligned `app.js` with `tiling.py` verdict strings (`HIGH_CONFIDENCE_MATCH` / `MODERATE_CONFIDENCE_MATCH` / `NO_WATERMARK_DETECTED`).
+    - Fixed two real-world detection bugs caught in live UI testing: bright-border full-frame guard + contrast check in `perspective.py` (`suggest_document_corners`), and native-resolution partial-crop fallback in `service.py` (`analyze_suspect_photo`), verified end-to-end across `bad_photo_180` and `crop_50pct_arbitrary`.
+  - Verified **`40 / 40` tests passing (`pytest -v` in `288.91s`)** including `test_server_end_to_end_bad_photo_180_and_partial_crop_with_detect_corners`.
 
 ## 5. Pending Next Milestones
 
