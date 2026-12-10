@@ -134,3 +134,67 @@ class UNetWatermarkEncoder(nn.Module):
 
         delta = self.max_strength * torch.tanh(self.out_conv(d1))
         return torch.clamp(image + delta, 0.0, 1.0)
+
+
+class DocumentWatermarkEncoderV2(nn.Module):
+    """Next-gen SE-attention 8x12 spatial-grid encoder with full-resolution residual fusion."""
+
+    def __init__(
+        self,
+        message_bits: int = 96,
+        base_channels: int = 32,
+        hidden_channels: int = 64,
+        max_strength: float = 0.04,
+    ) -> None:
+        super().__init__()
+        self.message_bits = message_bits
+        self.max_strength = max_strength
+        self.grid_h, self.grid_w = _grid_shape(message_bits)
+
+        self.msg_conv = nn.Sequential(
+            ConvBNReLU(1, 24, kernel_size=3, stride=1, padding=1),
+            ResidualBlock(24, use_se=True),
+        )
+
+        # Full-res -> 128 -> 64 backbone
+        self.stem0 = ConvBNReLU(3, base_channels, 3, stride=1)
+        self.down1 = ConvBNReLU(base_channels, base_channels, 3, stride=2)
+        self.down2 = ConvBNReLU(base_channels, hidden_channels, 3, stride=2)
+
+        self.fuse = ConvBNReLU(hidden_channels + 24, hidden_channels, 3, stride=1)
+        self.res_blocks = nn.Sequential(
+            ResidualBlock(hidden_channels, use_se=True),
+            ResidualBlock(hidden_channels, use_se=True),
+            ResidualBlock(hidden_channels, use_se=True),
+            ResidualBlock(hidden_channels, use_se=True),
+        )
+
+        self.up1 = ConvBNReLU(hidden_channels + base_channels + 24, base_channels, 3, stride=1)
+        self.up1_res = ResidualBlock(base_channels, use_se=True)
+        self.up0 = ConvBNReLU(base_channels + base_channels + 24, base_channels, 3, stride=1)
+        self.up0_res = ResidualBlock(base_channels, use_se=True)
+        self.head = nn.Conv2d(base_channels, 3, kernel_size=3, padding=1)
+
+    def forward(self, image: torch.Tensor, message: torch.Tensor) -> torch.Tensor:
+        h, w = image.shape[-2], image.shape[-1]
+        m_signed = (message * 2.0 - 1.0).view(-1, 1, self.grid_h, self.grid_w)
+        msg_feat = self.msg_conv(m_signed)
+        msg_64 = F.interpolate(msg_feat, size=(h // 4, w // 4), mode="bilinear", align_corners=False)
+        msg_128 = F.interpolate(msg_feat, size=(h // 2, w // 2), mode="bilinear", align_corners=False)
+        msg_256 = F.interpolate(msg_feat, size=(h, w), mode="bilinear", align_corners=False)
+
+        f0 = self.stem0(image)
+        f1 = self.down1(f0)
+        f2 = self.down2(f1)
+
+        x = self.fuse(torch.cat([f2, msg_64], dim=1))
+        x = self.res_blocks(x)
+
+        x = F.interpolate(x, size=f1.shape[-2:], mode="bilinear", align_corners=False)
+        x = self.up1_res(self.up1(torch.cat([x, f1, msg_128], dim=1)))
+
+        x = F.interpolate(x, size=f0.shape[-2:], mode="bilinear", align_corners=False)
+        x = self.up0_res(self.up0(torch.cat([x, f0, msg_256], dim=1)))
+
+        delta = self.max_strength * torch.tanh(self.head(x))
+        return torch.clamp(image + delta, 0.0, 1.0)

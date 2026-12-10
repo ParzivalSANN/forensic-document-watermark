@@ -163,6 +163,19 @@ flowchart LR
   - **Sınav Dağıtım Modülü (`database.py`, `service.py`, `app.py`, Tab 6):** Öğrenci listesine göre her öğrenciye benzersiz `session_id` gömülmüş PDF kitapçıkları ve `ogrenci_eslestirme.csv` üreten toplu paketleme (`/api/exams/create-batch`, `/api/exams/batches/{id}/zip`); sızıntı analizinde doğrudan **Öğrenci No, Ad Soyad, Ders, Salon ve Kitapçık Grubu** eşleştirmesi.
   - **Kurumsal Dosya & PC Takip Modülü (`database.py`, `service.py`, `app.py`, Tab 7):** Personel, departman, PC adı (`pc_hostname`) ve IP bilgisiyle her PC'ye özel token'lı dağıtım (`/api/corporate/distribute`, `/api/corporate/download/{token}`), indirme sayısı/zamanı/IP takibi ve sızıntıda **PC + Personel + Departman** kimlik tespiti (`attribution` nesnesi & HTML raporda ek satırlar).
   - Verified **`42 / 42` tests passing (`pytest -v`)** including `tests/test_exam_and_corporate_modules.py`.
+- [x] **Step 14 — External 50-Page FUNSD Zero-Shot Validation, `multi_scale_search`, Multi-Page PDF Export & `doc_residual_v2`**
+  - **Real External FUNSD Dataset Benchmark (`scripts/run_real_external_benchmark.py` -> `runs/real_external_benchmark/`):** Evaluated the deployed Epoch 39 ONNX model across **50 real unseen noisy scanned forms** (`FUNSD testing_data/images`, `mean_embed_psnr_db = 39.477 dB`):
+    - **`clean`**: **`50/50 (100%)`** (`raw bit acc = 99.98%`)
+    - **`pdf_roundtrip`** (150 DPI PDF save + `pypdfium2` render): **`50/50 (100%)`** (`raw bit acc = 99.80%`)
+    - **`whatsapp_compress`** (`0.70x + JPEG Q60`): **`50/50 (100%)`** (`raw bit acc = 98.95%`)
+    - **`zoomed_85pct`** (rescued via `multi_scale_search`): **`50/50 (100%)`**
+    - **`exam_marks`** (handwriting + redaction): **`50/50 (100%)`** (`raw bit acc = 99.81%`)
+    - **`crop_50pct_arbitrary`**: **`50/50 (100%)`**
+    - **Unwatermarked Full-Page Deep-Scan FPR**: **`0 / 50`** (`0.0%` false alarms across all 50 noisy scanned forms)
+    - **Real 5-Page PDF (`Proje_Oneri_Formu_Adli_Bilisim-v3.pdf`) Round-Trip**: Exported `5`-page exam PDF -> re-rendered Page 2 -> **`HIGH_CONFIDENCE_MATCH`** (`crc_valid=True`, exact student recovered).
+  - **Pipeline & Multi-Page PDF Upgrades (`scanner.py`, `service.py`):** Added `multi_scale_search` (`0.80x–1.25x`) to `adaptive_deep_scan` with `_confirm_candidate` zero-FPR gating, and upgraded `create_exam_batch` & `create_corporate_distribution` with `render_document_pages` + `_embed_and_save_multipage` so multi-page PDFs embed the tracking `session_id` across every page.
+  - **Next-Gen Architecture `doc_residual_v2` (`encoder.py`, `decoder.py`, `watermark_net.py`, `configs/v2_hardened.yaml`, `notebooks/02_experiments_ablations_eval.ipynb` Section 9):** Built SE-attention multi-scale `DocumentWatermarkEncoderV2` + `SRMResidualStem` (3 fixed 5×5 SRM high-pass filters concatenated with RGB) + `DocumentWatermarkDecoderV2`, wired `configs/v2_hardened.yaml` (`Q25` JPEG, `0.07` perspective, `multi_domain`, `SRM-PatchGAN`, `50` epochs) ready for Colab T4 GPU training (`25` notebook cells).
+  - Verified **`45 / 45` tests passing (`pytest -v`)** including `tests/test_v2_and_multipage.py`.
 
 ## 5. Pending Next Milestones
 

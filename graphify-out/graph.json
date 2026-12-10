@@ -59,7 +59,18 @@
     "meta_classifier_scaling": "StandardScaler fit strictly on X_train inside sklearn Pipeline"
   },
   "verified_metrics": {
-    "pytest": "42 passed",
+    "pytest": "45 passed",
+    "funsd_50pages_zero_shot": {
+      "pages_evaluated": 50,
+      "mean_embed_psnr_db": 39.477,
+      "clean_recovery": 1.0,
+      "pdf_roundtrip_recovery": 1.0,
+      "whatsapp_recovery": 1.0,
+      "zoomed_85pct_recovery": 1.0,
+      "exam_marks_recovery": 1.0,
+      "arbitrary_crop_50pct_recovery": 1.0,
+      "unwatermarked_deepscan_fpr": 0
+    },
     "colab_t4_40ep_peak_epoch32": {
       "val_bit_acc": 0.98047,
       "val_word_recovery": 0.93812,

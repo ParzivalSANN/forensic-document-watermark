@@ -353,6 +353,64 @@ def small_angle_deskew_search(
     return None, ""
 
 
+def multi_scale_search(
+    rectified_rgb: np.ndarray,
+    block_decoder_fn: Callable[[np.ndarray], np.ndarray],
+    tile_size: int = 256,
+    scales: tuple[float, ...] = (0.85, 0.90, 1.10, 1.15, 0.80, 1.25),
+) -> tuple[ForensicDecodeResult | None, str]:
+    """Recover watermarks from zoomed/scaled screen captures or crops via fast multi-scale probing."""
+    h, w = rectified_rgb.shape[:2]
+    all_tiles: list[np.ndarray] = []
+    scale_slices: list[tuple[float, int, int]] = []
+    scaled_cache: dict[float, np.ndarray] = {}
+
+    for sc in scales:
+        nw, nh = int(round(w / sc)), int(round(h / sc))
+        if min(nw, nh) < tile_size or max(nw, nh) > 2200:
+            continue
+        interp = cv2.INTER_CUBIC if (1.0 / sc) > 1.0 else cv2.INTER_AREA
+        resized = cv2.resize(rectified_rgb, (nw, nh), interpolation=interp)
+        scaled_cache[sc] = resized
+
+        max_y, max_x = nh - tile_size, nw - tile_size
+        coords = list(dict.fromkeys([
+            (0, 0),
+            (max_y // 2, max_x // 2),
+            (max_y, max_x),
+            (0, max_x),
+        ]))[:4]
+        start = len(all_tiles)
+        for y0, x0 in coords:
+            all_tiles.append(resized[y0 : y0 + tile_size, x0 : x0 + tile_size])
+        scale_slices.append((sc, start, len(all_tiles)))
+
+    if not all_tiles:
+        return None, ""
+
+    logits_all = _decode_tiles_batched(np.stack(all_tiles, axis=0), block_decoder_fn)
+    scored: list[tuple[int, float, float]] = []
+    for sc, s_idx, e_idx in scale_slices:
+        sub = logits_all[s_idx:e_idx]
+        v_cnt = sum(1 for row in sub if decode_session_payload((row > 0.0).astype(np.uint8)).valid)
+        mean_abs = float(np.mean(np.abs(sub)))
+        scored.append((v_cnt, mean_abs, sc))
+
+    scored.sort(reverse=True)
+    for _, _, sc in scored[:2]:
+        res = decode_tiled_page(
+            scaled_cache[sc],
+            block_decoder_fn=block_decoder_fn,
+            tile_size=tile_size,
+            enable_phase_search=True,
+            occlusion_aware=True,
+        )
+        if _confirm_candidate(res):
+            return res, f"scale_restore_{sc:.2f}x"
+
+    return None, ""
+
+
 def adaptive_deep_scan(
     rectified_rgb: np.ndarray,
     block_decoder_fn: Callable[[np.ndarray], np.ndarray],
@@ -412,6 +470,13 @@ def adaptive_deep_scan(
     if deskew_res is not None:
         deskew_res.elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
         return deskew_res, deskew_name, quality
+
+    scale_res, scale_name = multi_scale_search(
+        rectified_rgb, block_decoder_fn=block_decoder_fn, tile_size=tile_size
+    )
+    if scale_res is not None:
+        scale_res.elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+        return scale_res, scale_name, quality
 
     pass0.elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
     return pass0, "all_passes_exhausted", quality

@@ -7,9 +7,9 @@ import torch.nn as nn
 
 from ..config import ProjectConfig
 from .baselines.hidden import HiDDeNDecoder, HiDDeNEncoder
-from .decoder import DocumentWatermarkDecoder
+from .decoder import DocumentWatermarkDecoder, DocumentWatermarkDecoderV2
 from .distortions import ScreenCameraDistortionLayer
-from .encoder import DocumentWatermarkEncoder, UNetWatermarkEncoder
+from .encoder import DocumentWatermarkEncoder, DocumentWatermarkEncoderV2, UNetWatermarkEncoder
 
 
 class WatermarkSystem(nn.Module):
@@ -53,6 +53,17 @@ def build_watermark_system(cfg: ProjectConfig) -> WatermarkSystem:
             message_bits=cfg.message_bits,
             base_channels=cfg.model.base_channels,
         )
+    elif arch == "doc_residual_v2":
+        encoder = DocumentWatermarkEncoderV2(
+            message_bits=cfg.message_bits,
+            base_channels=cfg.model.base_channels,
+            hidden_channels=cfg.model.hidden_channels,
+            max_strength=cfg.model.max_strength,
+        )
+        decoder = DocumentWatermarkDecoderV2(
+            message_bits=cfg.message_bits,
+            base_channels=cfg.model.base_channels,
+        )
     elif arch == "unet":
         encoder = UNetWatermarkEncoder(
             message_bits=cfg.message_bits,
@@ -74,7 +85,7 @@ def build_watermark_system(cfg: ProjectConfig) -> WatermarkSystem:
             hidden_channels=cfg.model.hidden_channels,
         )
     else:
-        raise ValueError(f"Unsupported architecture '{cfg.arch}'. Choose doc_residual, unet, or hidden.")
+        raise ValueError(f"Unsupported architecture '{cfg.arch}'. Choose doc_residual, doc_residual_v2, unet, or hidden.")
 
     dcfg = cfg.distortions
     distortion = ScreenCameraDistortionLayer(

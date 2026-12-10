@@ -140,6 +140,30 @@ class ForensicWatermarkService:
             "dwt_dct_available": True,
         }
 
+    def render_document_pages(
+        self,
+        document_id: str | None = None,
+        file_bytes: bytes | None = None,
+        filename: str | None = None,
+        max_pages: int = 10,
+    ) -> tuple[list[np.ndarray], str, str]:
+        """Render all pages (up to max_pages for PDFs, 1 page for images/text/demos) as off-white RGB arrays."""
+        if file_bytes and (filename or "").lower().endswith(".pdf"):
+            import pypdfium2 as pdfium
+
+            pdf = pdfium.PdfDocument(file_bytes)
+            pages: list[np.ndarray] = []
+            for p_idx in range(min(len(pdf), max_pages)):
+                pil_img = pdf[p_idx].render(scale=2.0).to_pil().convert("RGB")
+                pil_img = pil_img.resize((1024, 1536), Image.Resampling.BICUBIC)
+                pages.append(np.clip(np.asarray(pil_img, dtype=np.uint8), 0, 246))
+            return pages, f"UPL-{uuid.uuid4().hex[:6].upper()}", filename or "Yüklenen PDF Belgesi"
+
+        single, doc_id, title = self.render_document_page(
+            document_id=document_id, file_bytes=file_bytes, filename=filename
+        )
+        return [single], doc_id, title
+
     def render_document_page(
         self,
         document_id: str | None = None,
@@ -635,6 +659,38 @@ class ForensicWatermarkService:
         draw.text((62, 28), banner, fill=(30, 41, 59))
         return np.asarray(pil, dtype=np.uint8)
 
+    @staticmethod
+    def _embed_and_save_multipage(
+        pages_rgb: list[np.ndarray],
+        session_id: int,
+        block_encoder_fn,
+        png_path: Path,
+        pdf_path: Path,
+    ) -> tuple[np.ndarray, dict[str, Any]]:
+        """Embed the same session_id onto every page and save Page-1 PNG + full multi-page PDF."""
+        wm_pils: list[Image.Image] = []
+        first_wm: np.ndarray | None = None
+        first_metrics: dict[str, Any] = {}
+        for idx, page in enumerate(pages_rgb):
+            wm, m = embed_tiled_page(page_rgb=page, session_id=session_id, block_encoder_fn=block_encoder_fn)
+            wm_pils.append(Image.fromarray(wm))
+            if idx == 0:
+                first_wm = wm
+                first_metrics = m
+        wm_pils[0].save(png_path, format="PNG")
+        if len(wm_pils) == 1:
+            wm_pils[0].save(pdf_path, format="PDF", resolution=150.0)
+        else:
+            wm_pils[0].save(
+                pdf_path,
+                format="PDF",
+                resolution=150.0,
+                save_all=True,
+                append_images=wm_pils[1:],
+            )
+        assert first_wm is not None
+        return first_wm, first_metrics
+
     def create_exam_batch(
         self,
         exam_title: str,
@@ -645,15 +701,15 @@ class ForensicWatermarkService:
         filename: str | None = None,
         include_visible_student_banner: bool = False,
     ) -> dict[str, Any]:
-        """Generate per-student invisibly watermarked exam copies (PNG + PDF) and bundle into a ZIP."""
+        """Generate per-student invisibly watermarked exam copies (multi-page PDF + PNG) and bundle into ZIP."""
         if not students:
             raise ValueError("En az 1 öğrenci gereklidir.")
 
         engine = self.resolve_engine(engine_name)
         if file_bytes:
-            base_rgb, _, _ = self.render_document_page(document_id=None, file_bytes=file_bytes, filename=filename)
+            base_pages, _, _ = self.render_document_pages(document_id=None, file_bytes=file_bytes, filename=filename)
         else:
-            base_rgb = self._render_builtin_exam_page(exam_title=exam_title, course_code=course_code)
+            base_pages = [self._render_builtin_exam_page(exam_title=exam_title, course_code=course_code)]
 
         batch_id = f"EXAM-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
         batch_dir = self.distributions_dir / batch_id
@@ -662,7 +718,7 @@ class ForensicWatermarkService:
 
         created_records: list[dict[str, Any]] = []
         sample_preview_b64 = ""
-        csv_rows = ["session_id,student_no,student_name,exam_room,booklet_group,pdf_filename"]
+        csv_rows = ["session_id,student_no,student_name,exam_room,booklet_group,page_count,pdf_filename"]
 
         for idx, st in enumerate(students):
             s_no = str(st.get("student_no", f"OGR-{idx + 1:03d}")).strip() or f"OGR-{idx + 1:03d}"
@@ -670,32 +726,29 @@ class ForensicWatermarkService:
             s_room = str(st.get("exam_room", "Salon A1")).strip() or "Salon A1"
             s_grp = str(st.get("booklet_group", "A")).strip() or "A"
 
-            page_for_student = (
-                self._stamp_student_banner(base_rgb, s_no, s_name, s_room, s_grp)
-                if include_visible_student_banner
-                else base_rgb
-            )
+            student_pages = [
+                (self._stamp_student_banner(pg, s_no, s_name, s_room, s_grp) if include_visible_student_banner else pg)
+                for pg in base_pages
+            ]
             session_id = self.db.allocate_unique_session_id()
-            wm_page, emb_metrics = embed_tiled_page(
-                page_rgb=page_for_student,
-                session_id=session_id,
-                block_encoder_fn=engine.encode_tiles,
-            )
-
             safe_no = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in s_no)
             pdf_name = f"{safe_no}_{session_id}.pdf"
             png_name = f"copy_{session_id}.png"
 
-            pil_out = Image.fromarray(wm_page)
-            pil_out.save(batch_dir / png_name, format="PNG")
-            pil_out.save(batch_dir / pdf_name, format="PDF", resolution=150.0)
+            wm_first, emb_metrics = self._embed_and_save_multipage(
+                pages_rgb=student_pages,
+                session_id=session_id,
+                block_encoder_fn=engine.encode_tiles,
+                png_path=batch_dir / png_name,
+                pdf_path=batch_dir / pdf_name,
+            )
 
             self.db.insert_access_log(
                 session_id=session_id,
                 user_id=f"{s_name} ({s_no})",
                 document_id=course_code,
                 document_title=exam_title,
-                page_count=1,
+                page_count=len(student_pages),
                 engine_used=engine.name,
             )
             rec = {
@@ -708,14 +761,15 @@ class ForensicWatermarkService:
                 "exam_room": s_room,
                 "booklet_group": s_grp,
                 "output_filename": pdf_name,
+                "page_count": len(student_pages),
                 "created_at_utc": now_utc,
                 "psnr_db": emb_metrics["psnr_db"],
             }
             self.db.insert_exam_distribution(rec)
             created_records.append(rec)
-            csv_rows.append(f"{session_id},{s_no},{s_name},{s_room},{s_grp},{pdf_name}")
+            csv_rows.append(f"{session_id},{s_no},{s_name},{s_room},{s_grp},{len(student_pages)},{pdf_name}")
             if not sample_preview_b64:
-                sample_preview_b64 = _rgb_to_png_base64(wm_page)
+                sample_preview_b64 = _rgb_to_png_base64(wm_first)
 
         (batch_dir / "ogrenci_eslestirme.csv").write_text("\n".join(csv_rows), encoding="utf-8")
         zip_path = self.distributions_dir / f"{batch_id}.zip"
@@ -773,7 +827,7 @@ class ForensicWatermarkService:
             raise ValueError("En az 1 personel / bilgisayar gereklidir.")
 
         engine = self.resolve_engine(engine_name)
-        page_rgb, resolved_doc_id, resolved_title = self.render_document_page(
+        pages_rgb, resolved_doc_id, resolved_title = self.render_document_pages(
             document_id=document_id,
             file_bytes=file_bytes,
             filename=filename,
@@ -795,22 +849,20 @@ class ForensicWatermarkService:
 
             session_id = self.db.allocate_unique_session_id()
             token = uuid.uuid4().hex[:16]
-            wm_page, emb_metrics = embed_tiled_page(
-                page_rgb=page_rgb,
+            _, emb_metrics = self._embed_and_save_multipage(
+                pages_rgb=pages_rgb,
                 session_id=session_id,
                 block_encoder_fn=engine.encode_tiles,
+                png_path=dist_dir / f"copy_{session_id}.png",
+                pdf_path=dist_dir / f"copy_{session_id}.pdf",
             )
-
-            pil_out = Image.fromarray(wm_page)
-            pil_out.save(dist_dir / f"copy_{session_id}.png", format="PNG")
-            pil_out.save(dist_dir / f"copy_{session_id}.pdf", format="PDF", resolution=150.0)
 
             self.db.insert_access_log(
                 session_id=session_id,
                 user_id=f"{emp_email} [{pc_host}]",
                 document_id=resolved_doc_id,
                 document_title=final_title,
-                page_count=1,
+                page_count=len(pages_rgb),
                 engine_used=engine.name,
             )
             rec = {
