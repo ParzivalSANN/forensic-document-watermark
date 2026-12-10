@@ -56,6 +56,14 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
         <span>5. Başarı &amp; Deneyler</span>
       </button>
+      <button class="tab-btn" data-tab="exams" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <span>6. Sınav Modülü</span>
+      </button>
+      <button class="tab-btn" data-tab="corporate" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        <span>7. Kurumsal PC Takip</span>
+      </button>
     </nav>
     <div class="flow-hint" aria-label="Nasıl Çalışır?">
       <span class="flow-step">1. İmzala</span>
@@ -719,6 +727,159 @@
                 </tr>
               </thead>
               <tbody id="acStegBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 6: EXAM DISTRIBUTION MODULE -->
+    <section id="tab-exams" class="tab-panel">
+      <div class="grid-viewer">
+        <div class="card">
+          <div class="card-head">
+            <h2>Öğrenci Bazlı Sınav Kağıdı Hazırla</h2>
+            <span class="badge cyan">Okul / Fakülte</span>
+          </div>
+          <p class="card-desc">
+            Her öğrenciye özel görünmez dijital imzalı PDF kitapçık üretir. Sınav sonrası sızdırılan veya karalanmış fotoğraf yüklendiğinde hangi öğrencinin kağıdı olduğu doğrudan tespit edilir.
+          </p>
+
+          <div class="field-row-2">
+            <div class="field">
+              <label for="examTitleInput">Sınav Adı</label>
+              <input id="examTitleInput" type="text" value="Adli Bilişim Final Sınavı" />
+            </div>
+            <div class="field">
+              <label for="examCourseCode">Ders Kodu</label>
+              <input id="examCourseCode" type="text" value="BLM-402" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="examFileInput">Özel Sınav Şablonu (Opsiyonel PNG/JPG/PDF)</label>
+            <input id="examFileInput" type="file" accept=".png,.jpg,.jpeg,.pdf,.txt" />
+          </div>
+
+          <label class="check-row">
+            <input id="examVisibleBannerChk" type="checkbox" />
+            <span>Sayfa üstüne görünür öğrenci numarası/ad bandı da bas</span>
+          </label>
+
+          <div style="display:flex; align-items:center; justify-content:space-between; margin:10px 0 6px;">
+            <strong style="font-size:12.5px; color:#fff;">Öğrenci Listesi</strong>
+            <button id="btnAddExamStudent" class="btn btn-sm" type="button">+ Öğrenci Ekle</button>
+          </div>
+          <div id="examStudentRows" class="stack-16" style="gap:8px; margin-bottom:12px;"></div>
+
+          <button id="btnCreateExamBatch" class="btn btn-primary" type="button" style="width:100%;">
+            Öğrenci Bazlı Sınavları Üret (PDF + ZIP)
+          </button>
+
+          <div id="examBatchSummary" class="hidden" style="margin-top:12px;">
+            <a id="btnDownloadExamZip" class="btn btn-emerald" style="width:100%;" href="#">
+              Tüm Öğrenci Kitapçıklarını İndir (.ZIP)
+            </a>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Üretilen Öğrenci Sınav Kağıtları</h2>
+            <button id="btnRefreshExams" class="btn btn-sm" type="button">Yenile</button>
+          </div>
+          <p class="card-desc">
+            Herhangi bir öğrencinin satırından <strong>"Karala &amp; Bul →"</strong> düğmesine basarak gerçek sınav kağıdı sızıntı testini 1 tıkla deneyebilirsiniz.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Öğrenci No</th>
+                  <th>Ad Soyad</th>
+                  <th>Salon / Grup</th>
+                  <th>Sınav</th>
+                  <th>Takip No</th>
+                  <th>Canlı Test</th>
+                </tr>
+              </thead>
+              <tbody id="examRecordsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 7: CORPORATE FILE & PC TRACKING MODULE -->
+    <section id="tab-corporate" class="tab-panel">
+      <div class="grid-viewer">
+        <div class="card">
+          <div class="card-head">
+            <h2>Kurumsal Dosya &amp; PC Dağıtımı</h2>
+            <span class="badge cyan">Kurum / Şirket</span>
+          </div>
+          <p class="card-desc">
+            Gizli belgeyi kurum içindeki bilgisayarlara (PC) ayrı görünmez imzalarla dağıtır; hangi kopyanın hangi PC tarafından ne zaman indirildiğini ve sızdırıldığını takip eder.
+          </p>
+
+          <div class="field">
+            <label for="corpDocTitle">Belge Başlığı</label>
+            <input id="corpDocTitle" type="text" value="2026 Stratejik Güvenlik ve İhale Dosyası" />
+          </div>
+
+          <div class="field-row-2">
+            <div class="field">
+              <label for="corpDocSelect">Örnek Şablon Seç</label>
+              <select id="corpDocSelect"></select>
+            </div>
+            <div class="field">
+              <label for="corpClassification">Gizlilik Sınıfı</label>
+              <select id="corpClassification">
+                <option value="GİZLİ — HİZMETE ÖZEL">GİZLİ — HİZMETE ÖZEL</option>
+                <option value="ÇOK GİZLİ — KURUM İÇİ">ÇOK GİZLİ — KURUM İÇİ</option>
+                <option value="YÖNETİM KURULU ÖZEL">YÖNETİM KURULU ÖZEL</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="corpFileInput">Veya Kurumsal Dosya Yükle (PNG/JPG/PDF/TXT)</label>
+            <input id="corpFileInput" type="file" accept=".png,.jpg,.jpeg,.pdf,.txt" />
+          </div>
+
+          <div style="display:flex; align-items:center; justify-content:space-between; margin:10px 0 6px;">
+            <strong style="font-size:12.5px; color:#fff;">Hedef Personel ve Bilgisayarlar (PC)</strong>
+            <button id="btnAddCorpRecipient" class="btn btn-sm" type="button">+ PC / Personel Ekle</button>
+          </div>
+          <div id="corpRecipientRows" class="stack-16" style="gap:8px; margin-bottom:12px;"></div>
+
+          <button id="btnCreateCorpDist" class="btn btn-primary" type="button" style="width:100%;">
+            Her PC'ye Özel İmzalı Kopya Oluştur
+          </button>
+          <div id="corpSummaryBox" class="hidden" style="margin-top:10px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Dosya Hangi PC'lere Gitti? (Canlı İzleme Tablosu)</h2>
+            <button id="btnRefreshCorp" class="btn btn-sm" type="button">Güncelle</button>
+          </div>
+          <p class="card-desc">
+            İndirme bağlantısına basıldığında cihazın IP ve indirme sayısı kaydedilir. <strong>"WhatsApp/Sızdır →"</strong> ile kopyanın kurum içi sızıntı tespitini test edebilirsiniz.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Personel &amp; Departman</th>
+                  <th>Hedef PC &amp; IP</th>
+                  <th>Belge / Gizlilik</th>
+                  <th>Durum</th>
+                  <th>İndirme</th>
+                  <th>Sızıntı Testi</th>
+                </tr>
+              </thead>
+              <tbody id="corpRecordsBody"></tbody>
             </table>
           </div>
         </div>

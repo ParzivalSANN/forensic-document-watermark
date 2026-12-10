@@ -64,6 +64,45 @@ class ForensicDatabase:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS exam_distributions (
+                    session_id INTEGER PRIMARY KEY,
+                    batch_id TEXT NOT NULL,
+                    exam_title TEXT NOT NULL,
+                    course_code TEXT NOT NULL,
+                    student_no TEXT NOT NULL,
+                    student_name TEXT NOT NULL,
+                    exam_room TEXT NOT NULL,
+                    booklet_group TEXT NOT NULL,
+                    output_filename TEXT NOT NULL,
+                    created_at_utc TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS corporate_distributions (
+                    session_id INTEGER PRIMARY KEY,
+                    distribution_id TEXT NOT NULL,
+                    download_token TEXT UNIQUE NOT NULL,
+                    document_id TEXT NOT NULL,
+                    document_title TEXT NOT NULL,
+                    employee_name TEXT NOT NULL,
+                    employee_email TEXT NOT NULL,
+                    department TEXT NOT NULL,
+                    pc_hostname TEXT NOT NULL,
+                    pc_ip TEXT NOT NULL,
+                    classification TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    download_count INTEGER NOT NULL DEFAULT 0,
+                    last_downloaded_utc TEXT,
+                    last_client_ip TEXT,
+                    last_user_agent TEXT,
+                    created_at_utc TEXT NOT NULL
+                )
+                """
+            )
             conn.commit()
 
     def allocate_unique_session_id(self) -> int:
@@ -194,3 +233,146 @@ class ForensicDatabase:
                 "SELECT * FROM chain_of_custody WHERE case_id = ?", (case_id,)
             ).fetchone()
             return self._hydrate_custody_row(row) if row is not None else None
+
+    def insert_exam_distribution(self, rec: dict[str, Any]) -> dict[str, Any]:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO exam_distributions (
+                    session_id, batch_id, exam_title, course_code,
+                    student_no, student_name, exam_room, booklet_group,
+                    output_filename, created_at_utc
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(rec["session_id"]),
+                    rec["batch_id"],
+                    rec["exam_title"],
+                    rec["course_code"],
+                    rec["student_no"],
+                    rec["student_name"],
+                    rec["exam_room"],
+                    rec["booklet_group"],
+                    rec["output_filename"],
+                    rec["created_at_utc"],
+                ),
+            )
+            conn.commit()
+        return rec
+
+    def get_exam_distribution(self, session_id: int) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM exam_distributions WHERE session_id = ?", (int(session_id),)
+            ).fetchone()
+            return dict(row) if row is not None else None
+
+    def list_exam_distributions(self, limit: int = 200, batch_id: str | None = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if batch_id:
+                rows = conn.execute(
+                    "SELECT * FROM exam_distributions WHERE batch_id = ? ORDER BY created_at_utc DESC, student_no ASC LIMIT ?",
+                    (batch_id, int(limit)),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM exam_distributions ORDER BY created_at_utc DESC, student_no ASC LIMIT ?",
+                    (int(limit),),
+                ).fetchall()
+            return [dict(r) for r in rows]
+
+    def insert_corporate_distribution(self, rec: dict[str, Any]) -> dict[str, Any]:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO corporate_distributions (
+                    session_id, distribution_id, download_token, document_id,
+                    document_title, employee_name, employee_email, department,
+                    pc_hostname, pc_ip, classification, status, download_count,
+                    last_downloaded_utc, last_client_ip, last_user_agent, created_at_utc
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(rec["session_id"]),
+                    rec["distribution_id"],
+                    rec["download_token"],
+                    rec["document_id"],
+                    rec["document_title"],
+                    rec["employee_name"],
+                    rec["employee_email"],
+                    rec["department"],
+                    rec["pc_hostname"],
+                    rec["pc_ip"],
+                    rec["classification"],
+                    rec.get("status", "PENDING"),
+                    int(rec.get("download_count", 0)),
+                    rec.get("last_downloaded_utc"),
+                    rec.get("last_client_ip"),
+                    rec.get("last_user_agent"),
+                    rec["created_at_utc"],
+                ),
+            )
+            conn.commit()
+        return rec
+
+    def get_corporate_distribution(self, session_id: int) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM corporate_distributions WHERE session_id = ?", (int(session_id),)
+            ).fetchone()
+            return dict(row) if row is not None else None
+
+    def get_corporate_by_token(self, token: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM corporate_distributions WHERE download_token = ?", (token,)
+            ).fetchone()
+            return dict(row) if row is not None else None
+
+    def record_corporate_download(self, token: str, client_ip: str, user_agent: str) -> dict[str, Any] | None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE corporate_distributions
+                SET status = 'DOWNLOADED',
+                    download_count = download_count + 1,
+                    last_downloaded_utc = ?,
+                    last_client_ip = ?,
+                    last_user_agent = ?
+                WHERE download_token = ?
+                """,
+                (now, client_ip, user_agent[:240], token),
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT * FROM corporate_distributions WHERE download_token = ?", (token,)
+            ).fetchone()
+            return dict(row) if row is not None else None
+
+    def list_corporate_distributions(self, limit: int = 200) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM corporate_distributions ORDER BY created_at_utc DESC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_enriched_attribution(self, session_id: int) -> dict[str, Any] | None:
+        access_log = self.get_access_log(session_id)
+        exam_rec = self.get_exam_distribution(session_id)
+        corp_rec = self.get_corporate_distribution(session_id)
+        if access_log is None and exam_rec is None and corp_rec is None:
+            return None
+        if exam_rec is not None:
+            attr_type = "EXAM"
+        elif corp_rec is not None:
+            attr_type = "CORPORATE"
+        else:
+            attr_type = "STANDARD"
+        return {
+            "type": attr_type,
+            "access_log": access_log,
+            "exam_record": exam_rec,
+            "corporate_record": corp_rec,
+        }

@@ -67,6 +67,8 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
     if (target === 'custody') refreshLogs();
     if (target === 'capture') refreshH3Manifest();
     if (target === 'academic' && !state.academicLoaded) refreshAcademicSummary();
+    if (target === 'exams') refreshExamDistributions();
+    if (target === 'corporate') refreshCorporateDistributions();
   });
 });
 
@@ -127,8 +129,9 @@ async function init() {
     `;
 
     const docs = docsPayload.documents || [];
-    for (const selId of ['demoDocSelect', 'captureDocSelect']) {
+    for (const selId of ['demoDocSelect', 'captureDocSelect', 'corpDocSelect']) {
       const sel = $(selId);
+      if (!sel) continue;
       sel.innerHTML = '';
       docs.forEach((doc) => {
         const opt = document.createElement('option');
@@ -574,10 +577,27 @@ function renderForensicResults(data) {
     $('resHeroSub').textContent = 'Belge hiç imzalanmamış olabilir ya da geri dönülmez biçimde bozulmuş (ör. 1-bit fotokopi / 2 kişi karıştırma).';
   }
 
-  // Suspect Identity Card
+  // Suspect Identity Card (Enriched Exam / Corporate PC / Standard Attribution)
+  const attr = data.attribution || null;
   const matched = data.matched_access_log;
   const sCard = $('suspectCard');
-  if (matched) {
+  if (attr && attr.type === 'EXAM' && attr.exam_record) {
+    const er = attr.exam_record;
+    sCard.className = 'suspect-card';
+    $('resSuspectUser').textContent = `${er.student_name} (${er.student_no})`;
+    $('resSuspectMeta').innerHTML =
+      `<span class="badge ok" style="margin-bottom:4px;">SINAV SIZINTISI TESPİTİ</span><br>` +
+      `Ders / Sınav: <strong>${escapeHtml(er.exam_title)} (${escapeHtml(er.course_code)})</strong><br>` +
+      `Salon / Kitapçık: <strong>${escapeHtml(er.exam_room)} · Grup ${escapeHtml(er.booklet_group)}</strong> · Takip No: <span class="mono">#${dec.session_id}</span>`;
+  } else if (attr && attr.type === 'CORPORATE' && attr.corporate_record) {
+    const cr = attr.corporate_record;
+    sCard.className = 'suspect-card';
+    $('resSuspectUser').textContent = `${cr.employee_name} — ${cr.pc_hostname}`;
+    $('resSuspectMeta').innerHTML =
+      `<span class="badge cyan" style="margin-bottom:4px;">KURUMSAL PC SIZINTISI</span><br>` +
+      `Departman: <strong>${escapeHtml(cr.department)}</strong> · IP: <span class="mono">${escapeHtml(cr.pc_ip)}</span><br>` +
+      `Belge: ${escapeHtml(cr.document_title)} · İndirme: <strong>${cr.download_count} kez</strong> · Takip No: <span class="mono">#${dec.session_id}</span>`;
+  } else if (matched) {
     sCard.className = 'suspect-card';
     $('resSuspectUser').textContent = matched.user_id;
     $('resSuspectMeta').innerHTML = `Belge: <strong>${escapeHtml(matched.document_title)}</strong><br>Açılış Zamanı: <span class="mono">${escapeHtml(matched.created_at_utc.slice(0, 19))}Z</span> · Takip No: <span class="mono">#${dec.session_id}</span>`;
@@ -1006,5 +1026,269 @@ $('btnRefreshAcademic').addEventListener('click', () => {
   state.academicLoaded = false;
   refreshAcademicSummary();
 });
+
+/* ---------------------------------------------------------
+ * TAB 6: EXAM DISTRIBUTION MODULE
+ * --------------------------------------------------------- */
+const DEFAULT_EXAM_STUDENTS = [
+  { student_no: '220104011', student_name: 'Zeynep Kaya', exam_room: 'Amfi B2', booklet_group: 'A' },
+  { student_no: '220104024', student_name: 'Emre Demir', exam_room: 'Amfi B2', booklet_group: 'B' },
+  { student_no: '220104037', student_name: 'Elif Arslan', exam_room: 'Salon C1', booklet_group: 'A' },
+  { student_no: '220104052', student_name: 'Kerem Şahin', exam_room: 'Salon C1', booklet_group: 'B' },
+];
+
+function appendExamStudentRow(st = { student_no: '', student_name: '', exam_room: 'Salon A1', booklet_group: 'A' }) {
+  const wrap = $('examStudentRows');
+  if (!wrap) return;
+  const row = document.createElement('div');
+  row.className = 'field-row-3';
+  row.innerHTML = `
+    <input type="text" class="ex-no" value="${escapeHtml(st.student_no)}" placeholder="Öğrenci No" />
+    <input type="text" class="ex-name" value="${escapeHtml(st.student_name)}" placeholder="Ad Soyad" />
+    <div style="display:flex; gap:4px;">
+      <input type="text" class="ex-room" value="${escapeHtml(st.exam_room)}" placeholder="Salon" style="flex:1;" />
+      <input type="text" class="ex-grp" value="${escapeHtml(st.booklet_group)}" placeholder="Grp" style="width:44px; text-align:center;" />
+    </div>
+  `;
+  wrap.appendChild(row);
+}
+
+DEFAULT_EXAM_STUDENTS.forEach(appendExamStudentRow);
+if ($('btnAddExamStudent')) {
+  $('btnAddExamStudent').addEventListener('click', () => appendExamStudentRow());
+}
+
+async function leakDistributionCopyAndAnalyze(sessionId, attackType) {
+  try {
+    showToast(`#${sessionId} kopyası alınıp ${attackType} uygulanıyor...`, 'info');
+    const copyRes = await fetch(`/api/distributions/copy/${sessionId}`);
+    if (!copyRes.ok) throw new Error('Saklı kopya dosyası bulunamadı.');
+    const copyData = await copyRes.json();
+    await runAttackWithImageB64(copyData.image_b64, sessionId, attackType);
+  } catch (err) {
+    showToast(`Test hatası: ${err.message}`, 'err');
+  }
+}
+
+async function runAttackWithImageB64(imgB64, sessionId, attackType) {
+  const cleanBlob = await (await fetch(`data:image/png;base64,${imgB64}`)).blob();
+  const fd = new FormData();
+  fd.append('file', cleanBlob, `dist_${sessionId}.png`);
+  fd.append('attack_type', attackType);
+  fd.append('engine', 'auto');
+  fd.append('seed', String(Math.floor(Math.random() * 9000) + 1));
+
+  const res = await fetch('/api/demo/simulate-attack', { method: 'POST', body: fd });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || 'Saldırı uygulanamadı');
+  await transferToAnalyzerAndAutoRun(data.attacked_image_b64, `sizinti_${sessionId}_${attackType}.png`, true);
+}
+
+async function refreshExamDistributions() {
+  try {
+    const res = await fetch('/api/exams/distributions');
+    const data = await res.json();
+    const records = data.records || [];
+    const tbody = $('examRecordsBody');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+    if (!records.length) {
+      tbody.innerHTML = '<tr><td colspan="6" style="color:var(--text-muted);">Henüz öğrenci kitapçığı üretilmedi. Soldan başlatın.</td></tr>';
+      return;
+    }
+    records.forEach((r) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td class="mono">${escapeHtml(r.student_no)}</td>
+        <td><strong>${escapeHtml(r.student_name)}</strong></td>
+        <td>${escapeHtml(r.exam_room)} · <span class="badge cyan">Grup ${escapeHtml(r.booklet_group)}</span></td>
+        <td>${escapeHtml(r.course_code)}</td>
+        <td class="mono">#${r.session_id}</td>
+        <td><button class="btn btn-sm btn-emerald ex-leak-btn" data-sid="${r.session_id}" type="button">Karala &amp; Bul →</button></td>
+      `;
+      tbody.appendChild(tr);
+    });
+    tbody.querySelectorAll('.ex-leak-btn').forEach((btn) => {
+      btn.addEventListener('click', () => leakDistributionCopyAndAnalyze(btn.dataset.sid, 'exam_marks'));
+    });
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+if ($('btnRefreshExams')) $('btnRefreshExams').addEventListener('click', refreshExamDistributions);
+
+if ($('btnCreateExamBatch')) {
+  $('btnCreateExamBatch').addEventListener('click', async () => {
+    const btn = $('btnCreateExamBatch');
+    const rows = Array.from(document.querySelectorAll('#examStudentRows > div'));
+    const students = rows
+      .map((r) => ({
+        student_no: r.querySelector('.ex-no').value.trim(),
+        student_name: r.querySelector('.ex-name').value.trim(),
+        exam_room: r.querySelector('.ex-room').value.trim(),
+        booklet_group: r.querySelector('.ex-grp').value.trim() || 'A',
+      }))
+      .filter((s) => s.student_no || s.student_name);
+
+    if (!students.length) {
+      showToast('En az 1 öğrenci girin.', 'err');
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Kitapçıklar imzalanıyor...';
+    try {
+      const fd = new FormData();
+      fd.append('exam_title', $('examTitleInput').value || 'Sınav');
+      fd.append('course_code', $('examCourseCode').value || 'BLM101');
+      fd.append('students_json', JSON.stringify(students));
+      fd.append('engine', 'auto');
+      fd.append('include_visible_student_banner', $('examVisibleBannerChk').checked ? 'true' : 'false');
+      const f = $('examFileInput').files[0];
+      if (f) fd.append('file', f);
+
+      const res = await fetch('/api/exams/create-batch', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Sınav üretimi başarısız');
+
+      $('btnDownloadExamZip').href = data.zip_download_url;
+      $('examBatchSummary').classList.remove('hidden');
+      showToast(`${data.student_count} öğrenciye özel sınav kitapçığı üretildi!`, 'ok');
+      refreshExamDistributions();
+    } catch (err) {
+      showToast(`Hata: ${err.message}`, 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Öğrenci Bazlı Sınavları Üret (PDF + ZIP)';
+    }
+  });
+}
+
+/* ---------------------------------------------------------
+ * TAB 7: CORPORATE FILE & PC TRACKING MODULE
+ * --------------------------------------------------------- */
+const DEFAULT_CORP_RECIPIENTS = [
+  { employee_name: 'Ahmet Yılmaz', employee_email: 'ahmet.yilmaz@kurum.local', department: 'Finans', pc_hostname: 'FIN-PC-014', pc_ip: '10.10.2.14' },
+  { employee_name: 'Merve Çelik', employee_email: 'merve.celik@kurum.local', department: 'Hukuk', pc_hostname: 'HUKUK-NB-007', pc_ip: '10.10.4.7' },
+  { employee_name: 'Caner Aydın', employee_email: 'caner.aydin@kurum.local', department: 'Bilgi İşlem', pc_hostname: 'BT-WS-022', pc_ip: '10.10.1.22' },
+  { employee_name: 'Selin Aksoy', employee_email: 'selin.aksoy@kurum.local', department: 'Yönetim', pc_hostname: 'YNT-MAC-003', pc_ip: '10.10.9.3' },
+];
+
+function appendCorpRecipientRow(rc = { employee_name: '', employee_email: '', department: '', pc_hostname: '', pc_ip: '10.10.1.50' }) {
+  const wrap = $('corpRecipientRows');
+  if (!wrap) return;
+  const row = document.createElement('div');
+  row.className = 'field-row-2';
+  row.style.marginBottom = '4px';
+  row.innerHTML = `
+    <input type="text" class="cp-name" value="${escapeHtml(rc.employee_name)}" placeholder="Ad Soyad" />
+    <div style="display:flex; gap:4px;">
+      <input type="text" class="cp-dept" value="${escapeHtml(rc.department)}" placeholder="Birim" style="flex:1;" />
+      <input type="text" class="cp-pc" value="${escapeHtml(rc.pc_hostname)}" placeholder="PC Adı" style="flex:1;" />
+      <input type="text" class="cp-ip" value="${escapeHtml(rc.pc_ip)}" placeholder="IP" style="width:92px;" />
+    </div>
+    <input type="hidden" class="cp-email" value="${escapeHtml(rc.employee_email)}" />
+  `;
+  wrap.appendChild(row);
+}
+
+DEFAULT_CORP_RECIPIENTS.forEach(appendCorpRecipientRow);
+if ($('btnAddCorpRecipient')) {
+  $('btnAddCorpRecipient').addEventListener('click', () => appendCorpRecipientRow());
+}
+
+async function refreshCorporateDistributions() {
+  try {
+    const res = await fetch('/api/corporate/distributions');
+    const data = await res.json();
+    const records = data.records || [];
+    const tbody = $('corpRecordsBody');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+    if (!records.length) {
+      tbody.innerHTML = '<tr><td colspan="6" style="color:var(--text-muted);">Henüz kurumsal dağıtım oluşturulmadı. Soldan başlatın.</td></tr>';
+      return;
+    }
+    records.forEach((r) => {
+      const isDl = r.status === 'DOWNLOADED';
+      const statusBadge = isDl
+        ? `<span class="badge ok">İndirildi (${r.download_count}×)</span>`
+        : `<span class="badge warn">Bekliyor</span>`;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><strong>${escapeHtml(r.employee_name)}</strong><br><span style="color:var(--text-muted);font-size:11px;">${escapeHtml(r.department)}</span></td>
+        <td class="mono"><strong>${escapeHtml(r.pc_hostname)}</strong><br><span style="color:var(--text-muted);font-size:11px;">${escapeHtml(r.pc_ip)}</span></td>
+        <td>${escapeHtml(r.document_title)}<br><span class="badge" style="margin-top:2px;">${escapeHtml(r.classification)}</span></td>
+        <td>${statusBadge}</td>
+        <td>
+          <a href="/api/corporate/download/${encodeURIComponent(r.download_token)}?fmt=pdf" class="btn btn-sm cp-dl-link" target="_blank" rel="noopener">PDF İndir</a>
+        </td>
+        <td>
+          <button class="btn btn-sm btn-emerald cp-leak-btn" data-sid="${r.session_id}" type="button">WhatsApp/Sızdır →</button>
+        </td>
+      `;
+      tbody.appendChild(tr);
+    });
+    tbody.querySelectorAll('.cp-dl-link').forEach((a) => {
+      a.addEventListener('click', () => setTimeout(refreshCorporateDistributions, 800));
+    });
+    tbody.querySelectorAll('.cp-leak-btn').forEach((btn) => {
+      btn.addEventListener('click', () => leakDistributionCopyAndAnalyze(btn.dataset.sid, 'whatsapp_compress'));
+    });
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+if ($('btnRefreshCorp')) $('btnRefreshCorp').addEventListener('click', refreshCorporateDistributions);
+
+if ($('btnCreateCorpDist')) {
+  $('btnCreateCorpDist').addEventListener('click', async () => {
+    const btn = $('btnCreateCorpDist');
+    const rows = Array.from(document.querySelectorAll('#corpRecipientRows > div'));
+    const recipients = rows
+      .map((r, i) => {
+        const name = r.querySelector('.cp-name').value.trim();
+        const email = r.querySelector('.cp-email').value.trim() || `personel${i + 1}@kurum.local`;
+        return {
+          employee_name: name,
+          employee_email: email,
+          department: r.querySelector('.cp-dept').value.trim() || 'Genel',
+          pc_hostname: r.querySelector('.cp-pc').value.trim() || `PC-${i + 1}`,
+          pc_ip: r.querySelector('.cp-ip').value.trim() || `10.10.1.${20 + i}`,
+        };
+      })
+      .filter((x) => x.employee_name || x.pc_hostname);
+
+    if (!recipients.length) {
+      showToast('En az 1 personel/PC girin.', 'err');
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'PC kopyaları hazırlanıyor...';
+    try {
+      const fd = new FormData();
+      fd.append('document_title', $('corpDocTitle').value || 'Kurumsal Belge');
+      fd.append('classification', $('corpClassification').value || 'GİZLİ');
+      fd.append('document_id', $('corpDocSelect').value || '');
+      fd.append('recipients_json', JSON.stringify(recipients));
+      fd.append('engine', 'auto');
+      const f = $('corpFileInput').files[0];
+      if (f) fd.append('file', f);
+
+      const res = await fetch('/api/corporate/distribute', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Dağıtım başarısız');
+
+      showToast(`${data.recipient_count} farklı PC için takip edilebilir kopya oluşturuldu!`, 'ok');
+      refreshCorporateDistributions();
+    } catch (err) {
+      showToast(`Hata: ${err.message}`, 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Her PC'ye Özel İmzalı Kopya Oluştur";
+    }
+  });
+}
 
 init();

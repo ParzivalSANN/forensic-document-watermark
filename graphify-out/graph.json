@@ -59,7 +59,7 @@
     "meta_classifier_scaling": "StandardScaler fit strictly on X_train inside sklearn Pipeline"
   },
   "verified_metrics": {
-    "pytest": "40 passed",
+    "pytest": "42 passed",
     "colab_t4_40ep_peak_epoch32": {
       "val_bit_acc": 0.98047,
       "val_word_recovery": 0.93812,

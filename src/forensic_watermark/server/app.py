@@ -7,8 +7,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .service import DEMO_DOCUMENTS, ForensicWatermarkService
@@ -120,6 +120,22 @@ def create_app(
         enfsi_log10 = ap.get("enfsi_log10_lr", "—")
         enfsi_scale = ap.get("enfsi_verbal_scale", "—")
         collusion_st = ap.get("collusion_status", "NONE")
+        attr = matched.get("attribution") or {}
+        attr_rows = ""
+        if attr.get("type") == "EXAM" and attr.get("exam_record"):
+            er = attr["exam_record"]
+            attr_rows = (
+                f"<tr><th>Sınav / Ders</th><td>{html.escape(str(er['exam_title']))} ({html.escape(str(er['course_code']))})</td></tr>"
+                f"<tr><th>Öğrenci No &amp; Ad Soyad</th><td><strong>{html.escape(str(er['student_no']))} — {html.escape(str(er['student_name']))}</strong></td></tr>"
+                f"<tr><th>Sınav Salonu / Kitapçık</th><td>{html.escape(str(er['exam_room']))} / Grup {html.escape(str(er['booklet_group']))}</td></tr>"
+            )
+        elif attr.get("type") == "CORPORATE" and attr.get("corporate_record"):
+            cr = attr["corporate_record"]
+            attr_rows = (
+                f"<tr><th>Kurumsal Personel</th><td><strong>{html.escape(str(cr['employee_name']))}</strong> ({html.escape(str(cr['employee_email']))}) · {html.escape(str(cr['department']))}</td></tr>"
+                f"<tr><th>Hedef Bilgisayar (PC) &amp; IP</th><td><code>{html.escape(str(cr['pc_hostname']))}</code> ({html.escape(str(cr['pc_ip']))})</td></tr>"
+                f"<tr><th>İndirme Durumu</th><td>{html.escape(str(cr['status']))} ({cr['download_count']} kez · Son: {html.escape(str(cr.get('last_downloaded_utc') or '—'))})</td></tr>"
+            )
         html_body = f"""<!doctype html>
 <html lang="tr">
 <head>
@@ -155,6 +171,7 @@ def create_app(
     <tr><th>Teorik Yanlış Pozitif Olasılığı</th><td>{rec['theoretical_pfa']:.3e}</td></tr>
     <tr><th>İşlem Süresi</th><td>{rec['processing_time_ms']} ms</td></tr>
     <tr><th>Eşleşen Erişim Günlüğü</th><td>Kullanıcı: {html.escape(str(matched.get('user_id', '—')))} | Belge: {html.escape(str(matched.get('document_title', '—')))} | Zaman: {html.escape(str(matched.get('created_at_utc', '—')))}</td></tr>
+    {attr_rows}
   </table>
   <div class="notice">
     <strong>Hukuki ve Teknik Not:</strong> Sistem çıktısı tek başına delil değil, delil zinciri kaydı ve ENFSI olasılıksal destek ölçeği ile sunulan bir soruşturma ipucudur. Oturum günlükleri KVKK kapsamında yalnızca yetkili erişim ve tanımlı saklama süresiyle tutulur.
@@ -264,6 +281,96 @@ def create_app(
             else:
                 payload[key] = None
         return payload
+
+    @app.post("/api/exams/create-batch")
+    async def create_exam_batch(
+        exam_title: str = Form(...),
+        course_code: str = Form("BLM304"),
+        students_json: str = Form(...),
+        engine: str = Form("auto"),
+        include_visible_student_banner: bool = Form(False),
+        file: UploadFile | None = File(None),
+    ) -> dict[str, Any]:
+        try:
+            students = json.loads(students_json)
+            if not isinstance(students, list) or not students:
+                raise ValueError("students_json en az 1 öğrenci içermelidir.")
+            file_bytes = await file.read() if file is not None else None
+            filename = file.filename if file is not None else None
+            return service.create_exam_batch(
+                exam_title=exam_title,
+                course_code=course_code,
+                students=students,
+                engine_name=engine,
+                file_bytes=file_bytes,
+                filename=filename,
+                include_visible_student_banner=include_visible_student_banner,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/exams/distributions")
+    def list_exam_distributions(limit: int = 200, batch_id: str | None = None) -> dict[str, Any]:
+        return {"records": service.db.list_exam_distributions(limit=limit, batch_id=batch_id)}
+
+    @app.get("/api/exams/batches/{batch_id}/zip")
+    def download_exam_batch_zip(batch_id: str):
+        p = service.get_exam_zip_path(batch_id)
+        if p is None:
+            raise HTTPException(status_code=404, detail=f"Exam batch {batch_id} not found")
+        return FileResponse(path=str(p), media_type="application/zip", filename=f"{Path(batch_id).name}.zip")
+
+    @app.get("/api/distributions/copy/{session_id}")
+    def get_distribution_copy(session_id: int) -> dict[str, Any]:
+        data = service.get_distribution_copy_b64(session_id)
+        if data is None:
+            raise HTTPException(status_code=404, detail=f"Copy for session {session_id} not found")
+        return data
+
+    @app.post("/api/corporate/distribute")
+    async def distribute_corporate(
+        document_title: str = Form(...),
+        classification: str = Form("GİZLİ — HİZMETE ÖZEL"),
+        document_id: str | None = Form(None),
+        recipients_json: str = Form(...),
+        engine: str = Form("auto"),
+        file: UploadFile | None = File(None),
+    ) -> dict[str, Any]:
+        try:
+            recipients = json.loads(recipients_json)
+            if not isinstance(recipients, list) or not recipients:
+                raise ValueError("recipients_json en az 1 personel/PC içermelidir.")
+            file_bytes = await file.read() if file is not None else None
+            filename = file.filename if file is not None else None
+            return service.create_corporate_distribution(
+                document_title=document_title,
+                classification=classification,
+                recipients=recipients,
+                engine_name=engine,
+                document_id=document_id,
+                file_bytes=file_bytes,
+                filename=filename,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/corporate/distributions")
+    def list_corporate_distributions(limit: int = 200) -> dict[str, Any]:
+        return {"records": service.db.list_corporate_distributions(limit=limit)}
+
+    @app.get("/api/corporate/download/{token}")
+    def download_corporate_copy(token: str, request: Request, fmt: str = "pdf"):
+        client_ip = request.client.host if request.client else "127.0.0.1"
+        ua = request.headers.get("user-agent", "")
+        res = service.download_corporate_copy(token=token, fmt=fmt, client_ip=client_ip, user_agent=ua)
+        if res is None:
+            raise HTTPException(status_code=404, detail="Distribution token not found")
+        raw, media, dl_name = res
+        return Response(
+            content=raw,
+            media_type=media,
+            headers={"Content-Disposition": f'attachment; filename="{dl_name}"'},
+        )
 
     static_dir = Path(__file__).parent / "static"
     if static_dir.is_dir():

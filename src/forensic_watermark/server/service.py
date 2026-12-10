@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 from typing import Any
 import uuid
+import zipfile
 
 import cv2
 import numpy as np
@@ -94,10 +95,16 @@ class ForensicWatermarkService:
         db_path: str | Path = "data/forensic_watermark.db",
         onnx_dir: str | Path = "models/onnx",
         h3_dir: str | Path | None = None,
+        distributions_dir: str | Path | None = None,
     ) -> None:
         self.db = ForensicDatabase(db_path=db_path)
         self.onnx_dir = Path(onnx_dir)
         self.h3_dir = Path(h3_dir) if h3_dir is not None else (Path(db_path).parent / "h3_captures")
+        self.distributions_dir = (
+            Path(distributions_dir)
+            if distributions_dir is not None
+            else (Path(db_path).parent / "distributions")
+        )
         self.doc_gen = SyntheticDocumentGenerator()
         self.dwt_engine = DWTDCTEngine()
         self._onnx_engine: ONNXWatermarkEngine | None = None
@@ -325,6 +332,12 @@ class ForensicWatermarkService:
             if (decode_res.crc_valid and decode_res.session_id is not None)
             else None
         )
+        attribution = (
+            self.db.get_enriched_attribution(decode_res.session_id)
+            if (decode_res.crc_valid and decode_res.session_id is not None)
+            else None
+        )
+        snapshot = {**matched_log, "attribution": attribution} if matched_log is not None else None
 
         case_id = f"CASE-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:8].upper()}"
         analyzed_at = datetime.now(timezone.utc).isoformat()
@@ -360,7 +373,7 @@ class ForensicWatermarkService:
             "confidence_score": decode_res.confidence_score,
             "theoretical_pfa": decode_res.theoretical_pfa,
             "verdict": decode_res.verdict,
-            "matched_log_snapshot": matched_log,
+            "matched_log_snapshot": snapshot,
             "processing_time_ms": decode_res.elapsed_ms,
         }
         self.db.insert_custody_record(custody_record)
@@ -374,6 +387,7 @@ class ForensicWatermarkService:
             "enfsi_lr": enfsi_lr,
             "collusion_anomaly": collusion_anomaly,
             "matched_access_log": matched_log,
+            "attribution": attribution,
             "rectified_image_b64": _rgb_to_png_base64(rectified),
             "tile_heatmap_b64": _rgb_to_png_base64(tile_heatmap_rgb),
             "legal_notice": (
@@ -591,3 +605,263 @@ class ForensicWatermarkService:
             "leakage_warning": leak_msg,
             "recent_rows": recent,
         }
+
+    def _render_builtin_exam_page(self, exam_title: str, course_code: str, booklet_group: str = "A") -> np.ndarray:
+        """Render a realistic 1024x1536 university exam paper when no custom file is uploaded."""
+        paragraphs = [
+            f"Ders Kodu: {course_code} | Kitapçık Grubu: {booklet_group} | Süre: 75 Dakika",
+            "Yönerge: Bu sınav kitapçığı kişiye özel görünmez dijital filigran ile mühürlenmiştir. Cevaplarınızı ilgili boşluklara yazınız; sayfaların fotoğrafını çekmek ve paylaşmak yasaktır.",
+            "Soru 1 (25 Puan): Bir kurumsal belgede delil bütünlüğü (SHA-256) neden görsel çözme işleminden önce ham baytlar üzerinden alınmalıdır? Delil zinciri (Chain of Custody) açısından açıklayınız.",
+            "Soru 2 (25 Puan): BCH(96,40, t=9) hata düzeltme kodu ile CRC-16 doğrulamasının aynı anda kullanılmasının sahte pozitif olasılığı (PFA) üzerindeki etkisini yorumlayınız.",
+            "Soru 3 (25 Puan): Bir belge %50 oranında hizasız kırpılıp WhatsApp üzerinden yeniden sıkıştırıldığında, tam sayfa bazlı yerine 256x256 bloklama yaklaşımı neden kritik avantaj sağlar?",
+            "Soru 4 (25 Puan): ENFSI Olabilirlik Oranı (log10 LR) adli bilişim raporlarında karar vericiye hangi bilgiyi sunar? İki kullanıcılı birleştirme (collusion) saldırısına karşı dikkat edilecek hususları yazınız.",
+        ]
+        pil_img = self.doc_gen.generate_page(
+            seed=777,
+            title=exam_title,
+            classification=f"SINAV EVRAKI — KİTAPÇIK {booklet_group}",
+            institution="ADLİ BİLİŞİM VE SİBER GÜVENLİK LABORATUVARI",
+            doc_code=course_code,
+            body_paragraphs=paragraphs,
+        )
+        return np.asarray(pil_img, dtype=np.uint8)
+
+    @staticmethod
+    def _stamp_student_banner(rgb: np.ndarray, student_no: str, student_name: str, exam_room: str, booklet_group: str) -> np.ndarray:
+        pil = Image.fromarray(rgb.copy())
+        draw = ImageDraw.Draw(pil)
+        draw.rectangle([(48, 22), (976, 48)], fill=(238, 242, 247), outline=(180, 195, 215), width=1)
+        banner = f"Ogrenci No: {student_no}  |  Ad Soyad: {student_name}  |  Salon: {exam_room}  |  Grup: {booklet_group}"
+        draw.text((62, 28), banner, fill=(30, 41, 59))
+        return np.asarray(pil, dtype=np.uint8)
+
+    def create_exam_batch(
+        self,
+        exam_title: str,
+        course_code: str,
+        students: list[dict[str, str]],
+        engine_name: str = "auto",
+        file_bytes: bytes | None = None,
+        filename: str | None = None,
+        include_visible_student_banner: bool = False,
+    ) -> dict[str, Any]:
+        """Generate per-student invisibly watermarked exam copies (PNG + PDF) and bundle into a ZIP."""
+        if not students:
+            raise ValueError("En az 1 öğrenci gereklidir.")
+
+        engine = self.resolve_engine(engine_name)
+        if file_bytes:
+            base_rgb, _, _ = self.render_document_page(document_id=None, file_bytes=file_bytes, filename=filename)
+        else:
+            base_rgb = self._render_builtin_exam_page(exam_title=exam_title, course_code=course_code)
+
+        batch_id = f"EXAM-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
+        batch_dir = self.distributions_dir / batch_id
+        batch_dir.mkdir(parents=True, exist_ok=True)
+        now_utc = datetime.now(timezone.utc).isoformat()
+
+        created_records: list[dict[str, Any]] = []
+        sample_preview_b64 = ""
+        csv_rows = ["session_id,student_no,student_name,exam_room,booklet_group,pdf_filename"]
+
+        for idx, st in enumerate(students):
+            s_no = str(st.get("student_no", f"OGR-{idx + 1:03d}")).strip() or f"OGR-{idx + 1:03d}"
+            s_name = str(st.get("student_name", f"Öğrenci {idx + 1}")).strip() or f"Öğrenci {idx + 1}"
+            s_room = str(st.get("exam_room", "Salon A1")).strip() or "Salon A1"
+            s_grp = str(st.get("booklet_group", "A")).strip() or "A"
+
+            page_for_student = (
+                self._stamp_student_banner(base_rgb, s_no, s_name, s_room, s_grp)
+                if include_visible_student_banner
+                else base_rgb
+            )
+            session_id = self.db.allocate_unique_session_id()
+            wm_page, emb_metrics = embed_tiled_page(
+                page_rgb=page_for_student,
+                session_id=session_id,
+                block_encoder_fn=engine.encode_tiles,
+            )
+
+            safe_no = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in s_no)
+            pdf_name = f"{safe_no}_{session_id}.pdf"
+            png_name = f"copy_{session_id}.png"
+
+            pil_out = Image.fromarray(wm_page)
+            pil_out.save(batch_dir / png_name, format="PNG")
+            pil_out.save(batch_dir / pdf_name, format="PDF", resolution=150.0)
+
+            self.db.insert_access_log(
+                session_id=session_id,
+                user_id=f"{s_name} ({s_no})",
+                document_id=course_code,
+                document_title=exam_title,
+                page_count=1,
+                engine_used=engine.name,
+            )
+            rec = {
+                "session_id": session_id,
+                "batch_id": batch_id,
+                "exam_title": exam_title,
+                "course_code": course_code,
+                "student_no": s_no,
+                "student_name": s_name,
+                "exam_room": s_room,
+                "booklet_group": s_grp,
+                "output_filename": pdf_name,
+                "created_at_utc": now_utc,
+                "psnr_db": emb_metrics["psnr_db"],
+            }
+            self.db.insert_exam_distribution(rec)
+            created_records.append(rec)
+            csv_rows.append(f"{session_id},{s_no},{s_name},{s_room},{s_grp},{pdf_name}")
+            if not sample_preview_b64:
+                sample_preview_b64 = _rgb_to_png_base64(wm_page)
+
+        (batch_dir / "ogrenci_eslestirme.csv").write_text("\n".join(csv_rows), encoding="utf-8")
+        zip_path = self.distributions_dir / f"{batch_id}.zip"
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for item in sorted(batch_dir.iterdir()):
+                if item.suffix.lower() in {".pdf", ".csv"}:
+                    zf.write(item, arcname=item.name)
+
+        return {
+            "batch_id": batch_id,
+            "exam_title": exam_title,
+            "course_code": course_code,
+            "engine_used": engine.name,
+            "student_count": len(created_records),
+            "zip_download_url": f"/api/exams/batches/{batch_id}/zip",
+            "records": created_records,
+            "sample_preview_b64": sample_preview_b64,
+        }
+
+    def get_exam_zip_path(self, batch_id: str) -> Path | None:
+        safe_id = Path(batch_id).name
+        p = self.distributions_dir / f"{safe_id}.zip"
+        return p if p.is_file() else None
+
+    def get_distribution_copy_b64(self, session_id: int) -> dict[str, Any] | None:
+        """Locate the stored watermarked PNG copy for an exam or corporate session_id."""
+        exam_rec = self.db.get_exam_distribution(session_id)
+        if exam_rec is not None:
+            p = self.distributions_dir / exam_rec["batch_id"] / f"copy_{int(session_id)}.png"
+            if p.is_file():
+                b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+                return {"session_id": int(session_id), "type": "EXAM", "image_b64": b64}
+
+        corp_rec = self.db.get_corporate_distribution(session_id)
+        if corp_rec is not None:
+            p = self.distributions_dir / corp_rec["distribution_id"] / f"copy_{int(session_id)}.png"
+            if p.is_file():
+                b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+                return {"session_id": int(session_id), "type": "CORPORATE", "image_b64": b64}
+
+        return None
+
+    def create_corporate_distribution(
+        self,
+        document_title: str,
+        classification: str,
+        recipients: list[dict[str, str]],
+        engine_name: str = "auto",
+        document_id: str | None = None,
+        file_bytes: bytes | None = None,
+        filename: str | None = None,
+    ) -> dict[str, Any]:
+        """Distribute per-PC/employee watermarked document copies with trackable download tokens."""
+        if not recipients:
+            raise ValueError("En az 1 personel / bilgisayar gereklidir.")
+
+        engine = self.resolve_engine(engine_name)
+        page_rgb, resolved_doc_id, resolved_title = self.render_document_page(
+            document_id=document_id,
+            file_bytes=file_bytes,
+            filename=filename,
+        )
+        final_title = document_title.strip() or resolved_title
+
+        dist_id = f"CORP-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
+        dist_dir = self.distributions_dir / dist_id
+        dist_dir.mkdir(parents=True, exist_ok=True)
+        now_utc = datetime.now(timezone.utc).isoformat()
+
+        created_records: list[dict[str, Any]] = []
+        for idx, rc in enumerate(recipients):
+            emp_name = str(rc.get("employee_name", f"Personel {idx + 1}")).strip() or f"Personel {idx + 1}"
+            emp_email = str(rc.get("employee_email", f"user{idx + 1}@kurum.local")).strip()
+            dept = str(rc.get("department", "Genel")).strip()
+            pc_host = str(rc.get("pc_hostname", f"PC-{idx + 1:03d}")).strip()
+            pc_ip = str(rc.get("pc_ip", f"10.10.1.{20 + idx}")).strip()
+
+            session_id = self.db.allocate_unique_session_id()
+            token = uuid.uuid4().hex[:16]
+            wm_page, emb_metrics = embed_tiled_page(
+                page_rgb=page_rgb,
+                session_id=session_id,
+                block_encoder_fn=engine.encode_tiles,
+            )
+
+            pil_out = Image.fromarray(wm_page)
+            pil_out.save(dist_dir / f"copy_{session_id}.png", format="PNG")
+            pil_out.save(dist_dir / f"copy_{session_id}.pdf", format="PDF", resolution=150.0)
+
+            self.db.insert_access_log(
+                session_id=session_id,
+                user_id=f"{emp_email} [{pc_host}]",
+                document_id=resolved_doc_id,
+                document_title=final_title,
+                page_count=1,
+                engine_used=engine.name,
+            )
+            rec = {
+                "session_id": session_id,
+                "distribution_id": dist_id,
+                "download_token": token,
+                "document_id": resolved_doc_id,
+                "document_title": final_title,
+                "employee_name": emp_name,
+                "employee_email": emp_email,
+                "department": dept,
+                "pc_hostname": pc_host,
+                "pc_ip": pc_ip,
+                "classification": classification.strip() or "GİZLİ",
+                "status": "PENDING",
+                "download_count": 0,
+                "last_downloaded_utc": None,
+                "last_client_ip": None,
+                "last_user_agent": None,
+                "created_at_utc": now_utc,
+                "psnr_db": emb_metrics["psnr_db"],
+            }
+            self.db.insert_corporate_distribution(rec)
+            created_records.append(rec)
+
+        return {
+            "distribution_id": dist_id,
+            "document_title": final_title,
+            "classification": classification,
+            "engine_used": engine.name,
+            "recipient_count": len(created_records),
+            "records": created_records,
+        }
+
+    def download_corporate_copy(
+        self,
+        token: str,
+        fmt: str = "pdf",
+        client_ip: str = "127.0.0.1",
+        user_agent: str = "",
+    ) -> tuple[bytes, str, str] | None:
+        rec = self.db.get_corporate_by_token(token)
+        if rec is None:
+            return None
+        updated = self.db.record_corporate_download(token=token, client_ip=client_ip, user_agent=user_agent)
+        info = updated or rec
+        ext = "png" if fmt.lower() == "png" else "pdf"
+        file_path = self.distributions_dir / info["distribution_id"] / f"copy_{int(info['session_id'])}.{ext}"
+        if not file_path.is_file():
+            return None
+        media = "image/png" if ext == "png" else "application/pdf"
+        safe_pc = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in info["pc_hostname"])
+        dl_name = f"{safe_pc}_{info['session_id']}.{ext}"
+        return file_path.read_bytes(), media, dl_name
