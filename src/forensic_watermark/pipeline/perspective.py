@@ -47,8 +47,49 @@ def rectify_document(
     return rectified
 
 
+def _quad_score(pts: np.ndarray, img_w: int, img_h: int) -> float:
+    area = float(cv2.contourArea(pts.astype(np.float32)))
+    frac = area / float(max(1, img_w * img_h))
+    if not (0.15 <= frac <= 0.97):
+        return -1.0
+    if not cv2.isContourConvex(pts.astype(np.int32)):
+        return -1.0
+    ordered = order_corners(pts)
+    w_top = float(np.linalg.norm(ordered[1] - ordered[0]))
+    w_bot = float(np.linalg.norm(ordered[2] - ordered[3]))
+    h_left = float(np.linalg.norm(ordered[3] - ordered[0]))
+    h_right = float(np.linalg.norm(ordered[2] - ordered[1]))
+    avg_w = max(1.0, 0.5 * (w_top + w_bot))
+    avg_h = max(1.0, 0.5 * (h_left + h_right))
+    aspect = avg_w / avg_h
+    if not (0.35 <= aspect <= 2.50):
+        return -1.0
+    # Prefer large well-proportioned quadrilaterals
+    return frac
+
+
+def _extract_quad_candidates(binary_mask: np.ndarray, scale: float) -> list[np.ndarray]:
+    contours, _ = cv2.findContours(binary_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    contours = sorted(contours, key=cv2.contourArea, reverse=True)[:5]
+    quads: list[np.ndarray] = []
+    for cnt in contours:
+        if cv2.contourArea(cnt) < 0.12 * binary_mask.shape[0] * binary_mask.shape[1]:
+            continue
+        hull = cv2.convexHull(cnt)
+        peri = cv2.arcLength(hull, True)
+        for eps in (0.02, 0.035, 0.05):
+            approx = cv2.approxPolyDP(hull, eps * peri, True)
+            if len(approx) == 4:
+                quads.append(approx.reshape(4, 2).astype(np.float32) / scale)
+                break
+        else:
+            box = cv2.boxPoints(cv2.minAreaRect(hull))
+            quads.append(box.astype(np.float32) / scale)
+    return quads
+
+
 def suggest_document_corners(image_rgb: np.ndarray) -> list[list[float]]:
-    """Detect likely document quadrilateral corners, falling back to an 8%-inset rectangle."""
+    """Detect likely document quadrilateral corners using multi-pass Canny + Otsu convex hulls."""
     h, w = image_rgb.shape[:2]
     fallback = [
         [round(w * 0.08, 1), round(h * 0.08, 1)],
@@ -62,24 +103,34 @@ def suggest_document_corners(image_rgb: np.ndarray) -> list[list[float]]:
         small = cv2.resize(image_rgb, (int(w * scale), int(h * scale))) if scale < 1.0 else image_rgb
         gray = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
         blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+
+        # Pass 1: Morphological Canny edge map
         edges = cv2.Canny(blurred, 50, 150)
         kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
         closed = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, kernel)
 
-        contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        contours = sorted(contours, key=cv2.contourArea, reverse=True)[:5]
+        # Pass 2: Bright-screen / white-paper Otsu mask (and inverted for dark-mode windows)
+        _, otsu = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        otsu_clean = cv2.morphologyEx(otsu, cv2.MORPH_OPEN, kernel)
+        otsu_inv = cv2.bitwise_not(otsu_clean)
 
-        min_area = 0.15 * small.shape[0] * small.shape[1]
-        for cnt in contours:
-            area = cv2.contourArea(cnt)
-            if area < min_area:
-                continue
-            peri = cv2.arcLength(cnt, True)
-            approx = cv2.approxPolyDP(cnt, 0.02 * peri, True)
-            if len(approx) == 4:
-                pts = approx.reshape(4, 2).astype(np.float32) / scale
-                ordered = order_corners(pts)
-                return [[round(float(x), 1), round(float(y), 1)] for x, y in ordered]
+        candidates: list[np.ndarray] = []
+        for mask in (closed, otsu_clean, otsu_inv):
+            candidates.extend(_extract_quad_candidates(mask, scale))
+
+        best_score = -1.0
+        best_pts: np.ndarray | None = None
+        for cand in candidates:
+            sc = _quad_score(cand, w, h)
+            if sc > best_score:
+                best_score = sc
+                best_pts = cand
+
+        if best_pts is not None:
+            ordered = order_corners(best_pts)
+            ordered[:, 0] = np.clip(ordered[:, 0], 0.0, float(w - 1))
+            ordered[:, 1] = np.clip(ordered[:, 1], 0.0, float(h - 1))
+            return [[round(float(x), 1), round(float(y), 1)] for x, y in ordered]
     except Exception:
         pass
 

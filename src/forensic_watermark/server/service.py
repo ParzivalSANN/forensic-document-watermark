@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import csv
 from datetime import datetime, timezone
 import hashlib
 import io
@@ -11,10 +12,23 @@ from pathlib import Path
 from typing import Any
 import uuid
 
+import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
+from ..data.real_captures import load_real_capture_manifest, validate_device_splits
 from ..data.synthetic_docs import SyntheticDocumentGenerator
+from ..forensics.adversarial import (
+    bilateral_denoise,
+    collusion_2user_average,
+    print_scan_simulation,
+)
+from ..forensics.explainability import (
+    assess_collusion_anomaly,
+    compute_enfsi_likelihood_ratio,
+    render_amplified_residual_map,
+    render_tile_confidence_heatmap,
+)
 from ..forensics.occlusion_detector import apply_exam_annotations, detect_document_modifications
 from ..pipeline.onnx_runtime import DWTDCTEngine, ONNXWatermarkEngine
 from ..pipeline.perspective import rectify_document, suggest_document_corners
@@ -79,9 +93,11 @@ class ForensicWatermarkService:
         self,
         db_path: str | Path = "data/forensic_watermark.db",
         onnx_dir: str | Path = "models/onnx",
+        h3_dir: str | Path | None = None,
     ) -> None:
         self.db = ForensicDatabase(db_path=db_path)
         self.onnx_dir = Path(onnx_dir)
+        self.h3_dir = Path(h3_dir) if h3_dir is not None else (Path(db_path).parent / "h3_captures")
         self.doc_gen = SyntheticDocumentGenerator()
         self.dwt_engine = DWTDCTEngine()
         self._onnx_engine: ONNXWatermarkEngine | None = None
@@ -199,6 +215,7 @@ class ForensicWatermarkService:
             "embed_metrics": embed_metrics,
             "access_log": log_record,
             "watermarked_image_b64": _rgb_to_png_base64(wm_page),
+            "residual_heatmap_b64": _rgb_to_png_base64(render_amplified_residual_map(page_rgb, wm_page, gain=20.0)),
             "width": int(wm_page.shape[1]),
             "height": int(wm_page.shape[0]),
         }
@@ -244,6 +261,22 @@ class ForensicWatermarkService:
             crc_valid=decode_res.crc_valid,
             recovered_session_id=decode_res.session_id,
         )
+        enfsi_lr = compute_enfsi_likelihood_ratio(
+            crc_valid=decode_res.crc_valid,
+            theoretical_pfa=decode_res.theoretical_pfa,
+            tiles_valid_consensus=decode_res.tiles_valid_consensus,
+            tiles_total=decode_res.tiles_total,
+            bch_errors_corrected=decode_res.bch_errors_corrected,
+        )
+        collusion_anomaly = assess_collusion_anomaly(
+            tile_diagnostics=decode_res.tile_diagnostics,
+            crc_valid=decode_res.crc_valid,
+        )
+        tile_heatmap_rgb = render_tile_confidence_heatmap(
+            rectified_rgb=rectified,
+            tile_diagnostics=decode_res.tile_diagnostics,
+            recovered_session_id=decode_res.session_id,
+        )
 
         matched_log = (
             self.db.get_access_log(decode_res.session_id)
@@ -263,6 +296,9 @@ class ForensicWatermarkService:
             "capture_quality_grade": capture_quality.overall_scan_grade,
             "document_condition": mod_report.document_condition,
             "modification_counts": mod_report.counts,
+            "enfsi_log10_lr": enfsi_lr["log10_lr"],
+            "enfsi_verbal_scale": enfsi_lr["verbal_scale_tr"],
+            "collusion_status": collusion_anomaly["status"],
         }
 
         custody_record = {
@@ -293,8 +329,11 @@ class ForensicWatermarkService:
             "scan_pass_used": scan_pass_used,
             "capture_quality": capture_quality.to_dict(),
             "modification_report": mod_report.to_dict(),
+            "enfsi_lr": enfsi_lr,
+            "collusion_anomaly": collusion_anomaly,
             "matched_access_log": matched_log,
             "rectified_image_b64": _rgb_to_png_base64(rectified),
+            "tile_heatmap_b64": _rgb_to_png_base64(tile_heatmap_rgb),
             "legal_notice": (
                 "Sistem çıktısı tek başına kesin delil değil, delil zinciri kaydı ve nicel güven skoru "
                 "ile sunulan bir adli soruşturma ipucudur. Oturum günlükleri KVKK kapsamında saklanır."
@@ -349,4 +388,164 @@ class ForensicWatermarkService:
             "embed_metrics": metrics,
             "image_b64": _rgb_to_png_base64(out_arr),
             "manifest_template_row": f"captures/photo_{sid}.jpg,{sid},phone_A,screen_1,50,15,none,train,\"\"",
+        }
+
+    def simulate_attack_on_image(
+        self,
+        image_bytes: bytes,
+        attack_type: str = "exam_marks",
+        engine_name: str = "auto",
+        seed: int = 42,
+    ) -> dict[str, Any]:
+        """Apply realistic/adversarial distortions to a watermarked page for interactive testing."""
+        rgb = _decode_uploaded_image_bytes(image_bytes)
+        h, w = rgb.shape[:2]
+        atk = (attack_type or "exam_marks").lower()
+
+        if atk == "exam_marks":
+            out = apply_exam_annotations(rgb, seed=seed, include_redaction=True)
+        elif atk == "bad_photo_180":
+            rot = cv2.rotate(rgb, cv2.ROTATE_180).astype(np.float32)
+            rot[..., 0] *= 1.03
+            rot[..., 1] *= 0.94
+            rot[..., 2] *= 0.78
+            blurred = cv2.GaussianBlur(np.clip(np.round(rot), 0, 255).astype(np.uint8), (3, 3), 0.7)
+            buf = io.BytesIO()
+            Image.fromarray(blurred).save(buf, format="JPEG", quality=65)
+            buf.seek(0)
+            out = np.asarray(Image.open(buf).convert("RGB"), dtype=np.uint8)
+        elif atk == "whatsapp_compress":
+            sm = cv2.resize(rgb, (int(w * 0.70), int(h * 0.70)), interpolation=cv2.INTER_AREA)
+            up = cv2.resize(sm, (w, h), interpolation=cv2.INTER_CUBIC)
+            buf = io.BytesIO()
+            Image.fromarray(up).save(buf, format="JPEG", quality=60)
+            buf.seek(0)
+            out = np.asarray(Image.open(buf).convert("RGB"), dtype=np.uint8)
+        elif atk == "crop_50pct_arbitrary":
+            ch, cw = max(256, int(h * np.sqrt(0.5))), max(256, int(w * np.sqrt(0.5)))
+            ox = 37 if w >= cw + 37 else 0
+            oy = 73 if h >= ch + 73 else 0
+            out = rgb[oy : oy + ch, ox : ox + cw]
+        elif atk == "tilt_7deg":
+            mat = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), 7.0, 1.0)
+            out = cv2.warpAffine(rgb, mat, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+        elif atk == "bilateral_denoise":
+            out = bilateral_denoise(rgb)
+        elif atk == "print_scan":
+            out = print_scan_simulation(rgb, seed=seed)
+        elif atk == "collusion_2user":
+            engine = self.resolve_engine(engine_name)
+            wm_b, _ = embed_tiled_page(rgb, 999888, engine.encode_tiles)
+            out = collusion_2user_average(rgb, wm_b)
+        else:
+            raise ValueError(f"Unsupported attack_type '{attack_type}'")
+
+        return {
+            "attack_type": atk,
+            "width": int(out.shape[1]),
+            "height": int(out.shape[0]),
+            "attacked_image_b64": _rgb_to_png_base64(out),
+        }
+
+    def save_h3_capture(
+        self,
+        image_bytes: bytes,
+        filename: str,
+        session_id: int,
+        device_id: str,
+        screen_id: str = "screen_1",
+        distance_cm: float = 50.0,
+        angle_deg: float = 15.0,
+        messaging_app: str = "none",
+        split: str = "train",
+        corners_json: str = "",
+    ) -> dict[str, Any]:
+        """Persist a real phone capture image and append a validated row to data/h3_captures/manifest.csv."""
+        img_dir = self.h3_dir / "images"
+        img_dir.mkdir(parents=True, exist_ok=True)
+        manifest_path = self.h3_dir / "manifest.csv"
+
+        ext = Path(filename or "capture.jpg").suffix.lower() or ".jpg"
+        if ext not in {".jpg", ".jpeg", ".png", ".webp"}:
+            ext = ".jpg"
+        safe_dev = "".join(c for c in (device_id or "phone_A") if c.isalnum() or c in ("_", "-")) or "phone_A"
+        out_name = f"{safe_dev}_sid{int(session_id)}_{uuid.uuid4().hex[:6]}{ext}"
+        out_path = img_dir / out_name
+        out_path.write_bytes(image_bytes)
+
+        fields = ["image_path", "session_id", "device_id", "screen_id", "distance_cm", "angle_deg", "messaging_app", "split", "corners_json"]
+        write_hdr = not manifest_path.is_file()
+        row = {
+            "image_path": f"images/{out_name}",
+            "session_id": int(session_id),
+            "device_id": safe_dev,
+            "screen_id": screen_id.strip() or "screen_1",
+            "distance_cm": float(distance_cm),
+            "angle_deg": float(angle_deg),
+            "messaging_app": messaging_app.strip() or "none",
+            "split": split.strip().lower() if split.strip().lower() in {"train", "test"} else "train",
+            "corners_json": corners_json.strip(),
+        }
+        with open(manifest_path, "a" if not write_hdr else "w", encoding="utf-8", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=fields)
+            if write_hdr:
+                writer.writeheader()
+            writer.writerow(row)
+
+        summary = self.get_h3_manifest_summary()
+        summary["saved_row"] = row
+        return summary
+
+    def get_h3_manifest_summary(self) -> dict[str, Any]:
+        """Return live H3 capture dataset counts, device breakdown, and leakage status."""
+        manifest_path = self.h3_dir / "manifest.csv"
+        if not manifest_path.is_file():
+            return {
+                "manifest_path": str(manifest_path),
+                "total_captures": 0,
+                "target_captures": 300,
+                "train_count": 0,
+                "test_count": 0,
+                "train_devices": [],
+                "test_devices": [],
+                "device_disjoint_ok": True,
+                "leakage_warning": None,
+                "recent_rows": [],
+            }
+
+        records = load_real_capture_manifest(manifest_path)
+        train_devs = sorted({r.device_id for r in records if r.split == "train"})
+        test_devs = sorted({r.device_id for r in records if r.split == "test"})
+        leak_msg = None
+        disjoint_ok = True
+        try:
+            validate_device_splits(records)
+        except ValueError as exc:
+            disjoint_ok = False
+            leak_msg = str(exc)
+
+        recent = [
+            {
+                "image_path": r.image_path.name,
+                "session_id": r.session_id,
+                "device_id": r.device_id,
+                "screen_id": r.screen_id,
+                "distance_cm": r.distance_cm,
+                "angle_deg": r.angle_deg,
+                "messaging_app": r.messaging_app,
+                "split": r.split,
+            }
+            for r in records[-10:][::-1]
+        ]
+        return {
+            "manifest_path": str(manifest_path),
+            "total_captures": len(records),
+            "target_captures": 300,
+            "train_count": sum(1 for r in records if r.split == "train"),
+            "test_count": sum(1 for r in records if r.split == "test"),
+            "train_devices": train_devs,
+            "test_devices": test_devs,
+            "device_disjoint_ok": disjoint_ok,
+            "leakage_warning": leak_msg,
+            "recent_rows": recent,
         }

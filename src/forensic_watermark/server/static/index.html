@@ -1,265 +1,609 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="tr">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Adli Belge Filigranlama ve Sızıntı Kaynağı Tespiti</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Adli Belge Filigran Laboratuvarı — Sızdırma Analizi &amp; XAI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <div class="brand-mark">FL</div>
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          <path d="m9 12 2 2 4-4" />
+        </svg>
+      </div>
       <div>
-        <h1>Ekran-Kamera Dayanıklı Adli Belge Filigranlama</h1>
-        <p class="subtitle">YZM365 Adli Bilişim · Oturum Tabanlı Sızıntı Kaynağı Tespiti ve Delil Zinciri Prototipi</p>
+        <h1>Adli Belge Filigran Laboratuvarı</h1>
+        <p class="brand-sub">BCH(96,40,t=9) + CRC-16 · Çoklu Faz Arama · ENFSI LR · Delil Zinciri Doğrulama</p>
       </div>
     </div>
-    <div class="status-pill" id="engineStatusPill">Motor kontrol ediliyor...</div>
+    <div class="topbar-right">
+      <div id="engineStatusPill" class="status-pill">
+        <span class="status-dot"></span>
+        <span>Motor denetleniyor...</span>
+      </div>
+    </div>
   </header>
 
-  <nav class="tabs" role="tablist">
-    <button class="tab-btn active" data-tab="viewer">1. Belge Görüntüleyici</button>
-    <button class="tab-btn" data-tab="analyze">2. Adli Analiz &amp; 4-Köşe Düzeltme</button>
-    <button class="tab-btn" data-tab="custody">3. Erişim Günlükleri &amp; Delil Zinciri</button>
-    <button class="tab-btn" data-tab="capture">4. Gerçek Veri Toplama (H3)</button>
+  <nav class="tabs" role="tablist" aria-label="Çalışma Modülleri">
+    <button class="tab-btn active" data-tab="viewer" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+      <span>1. Oturum &amp; Gömme</span>
+    </button>
+    <button class="tab-btn" data-tab="analyze" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <span>2. Adli Analiz &amp; XAI</span>
+    </button>
+    <button class="tab-btn" data-tab="custody" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+      <span>3. Delil Zinciri &amp; Günlükler</span>
+    </button>
+    <button class="tab-btn" data-tab="capture" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+      <span>4. H3 Saha Çekimi</span>
+    </button>
+    <button class="tab-btn" data-tab="academic" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+      <span>5. Akademik Kıyaslama</span>
+    </button>
   </nav>
 
-  <main class="container">
-    <!-- TAB 1: BELGE GÖRÜNTÜLEYİCİ -->
+  <main class="workspace">
+    <!-- TAB 1: VIEWER & EMBEDDING -->
     <section id="tab-viewer" class="tab-panel active">
-      <div class="grid-two">
+      <div class="grid-2">
         <div class="card">
-          <h2>Oturum Başlat ve Sayfa Filigranla</h2>
-          <p class="muted">Seçilen belge sunucuda görüntüye dönüştürülür; her 256×256 bloğa 24-bit oturum kimliği + CRC-16 + BCH(96,40,t=9) kodu gömülür.</p>
+          <div class="card-head">
+            <h2>Oturum Başlat ve Filigran Göm</h2>
+            <span id="viewEngineBadge" class="badge">Motor: —</span>
+          </div>
+          <p class="card-desc">
+            Her görüntüleme oturumunda sunucu benzersiz bir 24-bit oturum kimliği üretir; CRC-16 ve BCH(96,40,t=9) ile zırhlayarak her 256×256 bloğa gömer.
+          </p>
 
-          <label class="field">
-            <span>Görüntüleyen Kullanıcı (Erişim Günlüğü)</span>
-            <input type="text" id="viewUserId" value="ahmet.yilmaz@kurum.local" />
-          </label>
+          <div class="field">
+            <label for="viewUserId">Görüntüleyen Kullanıcı (Erişim Günlüğü)</label>
+            <input id="viewUserId" type="text" value="ahmet.yilmaz@kurum.local" />
+          </div>
 
-          <label class="field">
-            <span>Kurmaca Gizli Belge Seçimi</span>
+          <div class="field">
+            <label for="demoDocSelect">Kurmaca Gizli Belge Seçimi</label>
             <select id="demoDocSelect"></select>
-          </label>
+          </div>
 
-          <label class="field">
-            <span>Veya Özel Belge Yükle (PNG, JPG, TXT, PDF)</span>
-            <input type="file" id="viewCustomFile" accept=".png,.jpg,.jpeg,.txt,.pdf" />
-          </label>
+          <div class="field">
+            <label for="viewCustomFile">Veya Özel Belge Yükle (PNG, JPG, TXT, PDF)</label>
+            <input id="viewCustomFile" type="file" accept=".png,.jpg,.jpeg,.webp,.txt,.md,.pdf" />
+          </div>
 
-          <label class="field">
-            <span>Çıkarım Motoru</span>
+          <div class="field">
+            <label for="viewEngineSelect">Çıkarım Motoru</label>
             <select id="viewEngineSelect">
               <option value="auto">Otomatik (ONNX mevcutsa ONNX, yoksa DWT-DCT)</option>
-              <option value="dwt_dct">DWT-DCT Klasik Temel Model</option>
-              <option value="onnx">ONNX Sinir Ağı Motoru</option>
+              <option value="onnx">ONNX Sinir Ağı Motoru (Eğitilmiş Model)</option>
+              <option value="dwt_dct">DWT-DCT Klasik Taban Motoru</option>
             </select>
-          </label>
-
-          <div class="btn-row">
-            <button class="btn primary" id="btnCreateSession">Filigranlı Oturum Oluştur</button>
-            <button class="btn secondary" id="btnSendToAnalyzer" disabled>Bu Sayfayı Adli Analize Gönder</button>
-            <button class="btn secondary" id="btnSimulateExamAndSend" disabled>Sınav Kalemi / Karalama Simüle Et</button>
-            <a class="btn ghost disabled" id="btnDownloadWatermarked" download="filigranli_belge.png">PNG İndir</a>
           </div>
 
-          <div class="metrics-grid" id="embedMetricsBox" style="display:none;">
-            <div class="metric-tile"><span>Oturum ID</span><strong id="mSessionId">—</strong></div>
-            <div class="metric-tile"><span>Süre (H4 &lt; 1500 ms)</span><strong id="mElapsed">—</strong></div>
-            <div class="metric-tile"><span>PSNR (H1 ≥ 38 dB)</span><strong id="mPsnr">—</strong></div>
-            <div class="metric-tile"><span>SSIM (H1 ≥ 0.97)</span><strong id="mSsim">—</strong></div>
+          <div class="btn-group">
+            <button id="btnCreateSession" class="btn btn-primary" type="button">Filigranlı Oturum Oluştur</button>
+            <button id="btnSendToAnalyzer" class="btn btn-subtle" type="button" disabled>Analize Gönder</button>
+            <button id="btnDownloadWatermarked" class="btn" type="button" disabled>PNG İndir</button>
           </div>
-        </div>
 
-        <div class="card">
-          <div class="card-head">
-            <h2>Filigranlı Belge Önizleme (Seçilemez Görüntü)</h2>
-            <span class="badge" id="viewEngineBadge">Bekleniyor</span>
-          </div>
-          <div class="preview-frame non-selectable">
-            <img id="watermarkedPreviewImg" alt="Filigranlı belge önizlemesi" style="display:none;" draggable="false" />
-            <div class="placeholder" id="viewerPlaceholder">Belge görüntüsü oluşturmak için "Filigranlı Oturum Oluştur" düğmesine tıklayın.</div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 2: ADLİ ANALİZ & 4-KÖŞE DÜZELTME -->
-    <section id="tab-analyze" class="tab-panel">
-      <div class="grid-two">
-        <div class="card">
-          <h2>Şüpheli Ekran Fotoğrafı ve 4-Köşe İşaretleme</h2>
-          <p class="muted">Köşeleri (1: Sol-Üst, 2: Sağ-Üst, 3: Sağ-Alt, 4: Sol-Alt) sürükleyerek belge sınırlarına hizalayın. Sürüklerken büyüteç penceresi açılır.</p>
-
-          <div class="form-row">
-            <label class="field">
-              <span>Adli Analist Kimliği</span>
-              <input type="text" id="analystId" value="adli.uzman@kurum.local" />
-            </label>
-            <label class="field">
-              <span>Analiz Motoru</span>
-              <select id="analyzeEngineSelect">
-                <option value="auto">Otomatik</option>
-                <option value="dwt_dct">DWT-DCT</option>
-                <option value="onnx">ONNX</option>
+          <div class="sub-section">
+            <h3 class="sub-title">Tehdit &amp; Bozulma Simülatörü</h3>
+            <div class="field">
+              <label for="attackTypeSelect">Adli Dayanıklılık Senaryosu</label>
+              <select id="attackTypeSelect">
+                <option value="exam_marks">Sınav / Not İşaretleri + Sansür Bandı</option>
+                <option value="bad_photo_180">Kötü Çekim (180° Ters + Sararma + JPEG Q65)</option>
+                <option value="whatsapp_compress">WhatsApp Sıkıştırma (%70 Ölçek + JPEG Q60)</option>
+                <option value="crop_50pct_arbitrary">%50 Hizasız Keyfi Kırpma (37, 73 Kayması)</option>
+                <option value="tilt_7deg">7° Eğik Kamera Çekimi</option>
+                <option value="bilateral_denoise">Aktif Saldırı: Bilateral Filtre (Filigran Silme)</option>
+                <option value="print_scan">Fiziksel Baskı-Tarama (Print-Scan Benzetimi)</option>
+                <option value="collusion_2user">2-Kullanıcı İşbirliği (Collusion Ortalama)</option>
               </select>
-            </label>
+            </div>
+            <div class="btn-group">
+              <button id="btnSimulateAttackAndSend" class="btn btn-subtle" type="button" disabled>Saldırıyı Uygula ve Analize Gönder</button>
+              <button id="btnSimulateExamAndSend" class="btn" type="button" disabled>Hızlı Sınav İşareti</button>
+            </div>
           </div>
 
-          <div class="form-row align-center">
-            <label class="field grow">
-              <span>Şüpheli Fotoğraf Yükle</span>
-              <input type="file" id="suspectFileInput" accept="image/*" />
-            </label>
-            <label class="checkbox-field">
-              <input type="checkbox" id="phaseSearchChk" checked />
-              <span>Yarım-adım faz araması (Kırpma dayanıklılığı)</span>
-            </label>
-            <label class="checkbox-field">
-              <input type="checkbox" id="deepScanChk" checked />
-              <span>Akıllı Derin Tarama (Işık/renk, bulanıklık, 180° dönme, köşe kayması)</span>
-            </label>
-          </div>
-
-          <div class="btn-row">
-            <button class="btn secondary" id="btnAutoCorners" disabled>Otomatik Köşe Öner</button>
-            <button class="btn ghost" id="btnResetCorners" disabled>Tam Çerçeveye Sıfırla</button>
-            <button class="btn primary" id="btnRunForensic" disabled>Perspektif Düzelt ve Analiz Et</button>
-          </div>
-
-          <div class="canvas-wrap">
-            <canvas id="cornerCanvas"></canvas>
-            <canvas id="loupeCanvas" width="140" height="140" style="display:none;"></canvas>
-            <div class="placeholder" id="canvasPlaceholder">Analiz etmek için bir fotoğraf yükleyin veya 1. sekmeden sayfa gönderin.</div>
+          <div id="embedMetricsBox" class="metrics-grid hidden">
+            <div class="metric-box">
+              <span class="metric-label">Oturum Kimliği</span>
+              <span id="mSessionId" class="metric-value mono">—</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">Gömme Süresi (H4 &lt; 1500 ms)</span>
+              <span id="mElapsed" class="metric-value">—</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">PSNR (H1 ≥ 38 dB)</span>
+              <span id="mPsnr" class="metric-value">—</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">SSIM (H1 ≥ 0.97)</span>
+              <span id="mSsim" class="metric-value">—</span>
+            </div>
           </div>
         </div>
 
         <div class="card">
           <div class="card-head">
-            <h2>Adli Analiz Bulguları ve Delil Zinciri</h2>
-            <span class="badge" id="verdictBadge">Analiz Bekleniyor</span>
+            <h2>Belge Önizleme &amp; Kalıntı Müfettişi</h2>
+            <div class="segmented" role="group" aria-label="Önizleme Katmanı">
+              <button id="btnLayerWatermarked" class="seg-btn active" type="button">Filigranlı Belge</button>
+              <button id="btnLayerResidual" class="seg-btn" type="button" disabled>×20 Güçlendirilmiş Kalıntı</button>
+            </div>
+          </div>
+          <div id="viewerPreviewContainer" class="preview-stage protected-preview" oncontextmenu="return false;">
+            <div id="viewerPlaceholder" class="placeholder-box">
+              Oturum oluşturulduğunda seçili belgenin sayfa görüntüsü ve <strong>×20 güçlendirilmiş adli filigran kalıntı haritası</strong> burada görüntülenir.
+            </div>
+            <img id="watermarkedPreviewImg" class="hidden" alt="Filigranlı belge önizlemesi" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: FORENSIC ANALYZER & XAI -->
+    <section id="tab-analyze" class="tab-panel">
+      <div class="grid-analyze">
+        <!-- Left Controls -->
+        <div class="card">
+          <div class="card-head">
+            <h2>1. Şüpheli Delil Yükleme</h2>
           </div>
 
-          <div id="forensicEmpty" class="placeholder">Perspektif düzeltmesi tamamlandığında SHA-256 özeti, BCH/CRC durumu, güven skoru ve eşleşen oturum burada listelenir.</div>
+          <div class="field">
+            <label for="analystId">Adli Analist Kimliği</label>
+            <input id="analystId" type="text" value="adli.uzman@kurum.local" />
+          </div>
 
-          <div id="forensicResultPanel" style="display:none;">
-            <div class="sha-box">
-              <span>Delil SHA-256 (Ham Bayt):</span>
-              <code id="resSha256">—</code>
-            </div>
+          <div class="field">
+            <label for="analyzeEngineSelect">Çözücü Motoru</label>
+            <select id="analyzeEngineSelect">
+              <option value="auto">Otomatik (ONNX mevcutsa ONNX, yoksa DWT-DCT)</option>
+              <option value="onnx">ONNX Sinir Ağı Motoru</option>
+              <option value="dwt_dct">DWT-DCT Klasik Taban Motoru</option>
+            </select>
+          </div>
 
-            <div class="confidence-wrap">
-              <div class="confidence-head">
-                <span>Adli Güven Skoru</span>
-                <strong id="resConfidence">0 / 100</strong>
+          <div class="field">
+            <label for="suspectFileInput">Şüpheli Fotoğraf / Ekran Görüntüsü</label>
+            <input id="suspectFileInput" type="file" accept="image/*" />
+          </div>
+
+          <label class="check-row">
+            <input id="phaseSearchChk" type="checkbox" checked />
+            <span>Hizasız Kırpma İçin Alt-Hücre Faz Arama</span>
+          </label>
+          <label class="check-row">
+            <input id="deepScanChk" type="checkbox" checked />
+            <span>Akıllı Derin Tarama (0°/90°/180°/270° ve ±7° Eğim Telafisi)</span>
+          </label>
+
+          <div class="btn-group">
+            <button id="btnAutoCorners" class="btn" type="button" disabled>Otomatik Köşe Bul</button>
+            <button id="btnResetCorners" class="btn" type="button" disabled>Tam Kareye Sıfırla</button>
+          </div>
+          <div class="btn-group">
+            <button id="btnRunForensic" class="btn btn-primary" type="button" style="width:100%" disabled>Adli Çözümlemeyi Çalıştır</button>
+          </div>
+
+          <div class="loupe-wrap">
+            <canvas id="loupeCanvas" width="112" height="112"></canvas>
+            <div>
+              <div style="font-weight:600; font-size:12px;">Piksel Büyüteci (×2.5)</div>
+              <div class="card-desc" style="margin:2px 0 0;">
+                Tuvalde Sol-Üst, Sağ-Üst, Sağ-Alt, Sol-Alt köşe tutamaçlarını sürükleyin.
               </div>
-              <div class="confidence-bar"><div class="confidence-fill" id="resConfidenceBar"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Center Corner Canvas -->
+        <div class="card">
+          <div class="card-head">
+            <h2>2. 4-Köşe Perspektif Seçici</h2>
+            <span id="cornerStatusPill" class="badge">Görsel bekleniyor</span>
+          </div>
+          <div class="canvas-frame">
+            <div id="canvasPlaceholder" class="placeholder-box placeholder-dark">
+              "1. Oturum &amp; Gömme" sekmesinden görsel aktarın veya soldan fotoğraf yükleyin.
+            </div>
+            <canvas id="cornerCanvas" class="hidden"></canvas>
+          </div>
+        </div>
+
+        <!-- Right Forensic Verdict & XAI -->
+        <div class="card">
+          <div class="card-head">
+            <h2>3. Adli Bulgular, ENFSI LR &amp; XAI</h2>
+            <span id="verdictBadge" class="badge">—</span>
+          </div>
+
+          <div id="forensicEmpty" class="placeholder-box">
+            Adli çözümleme tamamlandığında CRC-16/BCH kurtarma sonuçları, <strong>ENFSI log₁₀(LR)</strong> kanıt ağırlığı, gizli işbirliği anomalisi ve blok güven ısı haritası burada sunulur.
+          </div>
+
+          <div id="forensicResultPanel" class="hidden">
+            <div class="result-list">
+              <div class="result-row">
+                <span class="k">Delil SHA-256</span>
+                <span id="resSha256" class="v mono" style="font-size:11px;">—</span>
+              </div>
+              <div class="result-row">
+                <span class="k">Adli Güven Skoru</span>
+                <span class="v" style="min-width:140px;">
+                  <span id="resConfidence" class="mono">—</span>
+                  <div class="confidence-track"><div id="resConfidenceBar" class="confidence-fill"></div></div>
+                </span>
+              </div>
+              <div class="result-row">
+                <span class="k">Kurtarılan Oturum ID</span>
+                <span id="resSessionId" class="v mono">—</span>
+              </div>
+              <div class="result-row">
+                <span class="k">CRC-16 &amp; BCH(96,40)</span>
+                <span id="resCrcBch" class="v">—</span>
+              </div>
+              <div class="result-row">
+                <span class="k">Döşeme Uzlaşısı</span>
+                <span id="resTiles" class="v mono">—</span>
+              </div>
+              <div class="result-row">
+                <span class="k">Teorik PFA</span>
+                <span id="resPfa" class="v mono">—</span>
+              </div>
+              <div class="result-row">
+                <span class="k">Eşleşen Erişim Günlüğü</span>
+                <span id="resMatchedLog" class="v">—</span>
+              </div>
+              <div class="result-row">
+                <span class="k">Müdahale / Kalite / Süre</span>
+                <span id="resMetaRow" class="v">
+                  <span id="resModSummary"></span> · <span id="resQualitySummary"></span> · <span id="resElapsed" class="mono"></span>
+                </span>
+              </div>
             </div>
 
-            <div class="metrics-grid">
-              <div class="metric-tile"><span>Kurtarılan Oturum</span><strong id="resSessionId">—</strong></div>
-              <div class="metric-tile"><span>CRC-16 / BCH</span><strong id="resCrcBch">—</strong></div>
-              <div class="metric-tile"><span>Döşeme Uzlaşısı</span><strong id="resTiles">—</strong></div>
-              <div class="metric-tile"><span>Teorik P(FA)</span><strong id="resPfa">—</strong></div>
+            <!-- ENFSI Likelihood Ratio Callout -->
+            <div id="resEnfsiBox" class="callout accent">
+              <div class="callout-title">
+                <span>ENFSI Olabilirlik Oranı</span>
+                <span id="resEnfsiScore" class="badge accent mono">—</span>
+              </div>
+              <div id="resEnfsiDesc" class="callout-sub">—</div>
             </div>
 
-            <div class="matched-log-box" id="resMatchedLog"></div>
-            <div class="matched-log-box" id="resModSummary" style="display:none;"></div>
-            <div class="matched-log-box" id="resQualitySummary" style="display:none;"></div>
-
-            <div class="rectified-head">
-              <h3>Düzeltilmiş Sayfa ve Blok Uzlaşı Haritası</h3>
-              <span class="muted" id="resElapsed">—</span>
-            </div>
-            <div class="rectified-wrap">
-              <canvas id="rectifiedOverlayCanvas"></canvas>
+            <!-- Collusion & Tampering Anomaly Callout -->
+            <div id="resCollusionBox" class="callout">
+              <div class="callout-title">
+                <span>Gizli İşbirliği (Collusion) Denetimi</span>
+                <span id="resCollusionBadge" class="badge">—</span>
+              </div>
+              <div id="resCollusionDesc" class="callout-sub">—</div>
             </div>
 
-            <div class="btn-row">
-              <a class="btn secondary" id="btnOpenReportHtml" target="_blank">Yazdırılabilir Rapor (HTML)</a>
-              <a class="btn ghost" id="btnOpenReportJson" target="_blank">Ham JSON Çıktısı</a>
+            <div class="sub-section">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
+                <span style="font-size:12px; font-weight:600;">Açıklanabilir Adli Görünüm</span>
+                <div class="segmented">
+                  <button id="btnShowTileOverlay" class="seg-btn active" type="button">Blok Kodu</button>
+                  <button id="btnShowXaiHeatmap" class="seg-btn" type="button">XAI Güven Haritası</button>
+                </div>
+              </div>
+              <div class="rectified-wrap">
+                <canvas id="rectifiedOverlayCanvas"></canvas>
+                <img id="xaiHeatmapImg" class="hidden" alt="Blok BCH güven ısı haritası" />
+              </div>
             </div>
 
-            <div class="legal-notice" id="resLegalNotice"></div>
+            <div class="btn-group">
+              <a id="btnOpenReportHtml" class="btn btn-primary" href="#" target="_blank" rel="noopener">Yazdırılabilir Rapor (HTML)</a>
+              <a id="btnOpenReportJson" class="btn" href="#" target="_blank" rel="noopener">Delil Paketi (JSON)</a>
+            </div>
+
+            <div id="resLegalNotice" class="legal-box"></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 3: ERİŞİM GÜNLÜKLERİ & DELİL ZİNCİRİ -->
+    <!-- TAB 3: CHAIN OF CUSTODY & ACCESS LOGS -->
     <section id="tab-custody" class="tab-panel">
-      <div class="card">
-        <div class="card-head">
-          <h2>Delil Zinciri Kayıtları (Chain of Custody)</h2>
-          <button class="btn secondary" id="btnRefreshLogs">Yenile</button>
-        </div>
-        <div class="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Vaka ID</th>
-                <th>Tarih (UTC)</th>
-                <th>Delil SHA-256</th>
-                <th>Karar</th>
-                <th>Oturum ID</th>
-                <th>Güven</th>
-                <th>P(FA)</th>
-                <th>Rapor</th>
-              </tr>
-            </thead>
-            <tbody id="custodyTableBody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2>Belge Görüntüleme Oturum Günlükleri (KVKK Saklama Süreli)</h2>
-        <div class="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Oturum ID</th>
-                <th>Kullanıcı</th>
-                <th>Belge</th>
-                <th>Motor</th>
-                <th>Oluşturulma (UTC)</th>
-                <th>Saklama Sonu (UTC)</th>
-              </tr>
-            </thead>
-            <tbody id="accessLogsTableBody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 4: GERÇEK VERİ TOPLAMA (H3) -->
-    <section id="tab-capture" class="tab-panel">
-      <div class="grid-two">
+      <div class="metrics-grid-4">
         <div class="card">
-          <h2>Gerçek Ekran-Kamera Veri Kümesi Oluşturucu (H3)</h2>
-          <p class="muted">En az 300 gerçek ekran fotoğrafı (30–80 cm mesafe, 0°–45° açı ve mesajlaşma sıkıştırması) toplarken bilinen oturum kimliğine sahip kalibrasyon sayfaları üretin.</p>
-          <label class="field">
-            <span>Belge Şablonu</span>
-            <select id="captureDocSelect"></select>
-          </label>
-          <label class="field">
-            <span>Özel Oturum ID (Opsiyonel, boş bırakılırsa otomatik atanır)</span>
-            <input type="number" id="captureSessionInput" placeholder="Örn: 123456" min="1" max="16777215" />
-          </label>
-          <button class="btn primary" id="btnGenerateCapturePage">Kalibrasyon Sayfası Üret</button>
+          <span class="metric-label">Toplam Delil Zinciri Vakası</span>
+          <span id="kpiCustodyCount" class="metric-value">0</span>
+        </div>
+        <div class="card">
+          <span class="metric-label">Kesin / Olası Eşleşme</span>
+          <span id="kpiMatchCount" class="metric-value">0</span>
+        </div>
+        <div class="card">
+          <span class="metric-label">Kayıtlı Görüntüleme Oturumu</span>
+          <span id="kpiAccessCount" class="metric-value">0</span>
+        </div>
+        <div class="card">
+          <span class="metric-label">Veritabanı Bütünlüğü</span>
+          <span class="metric-value" style="color:var(--ok);">SHA-256 Aktif</span>
+        </div>
+      </div>
 
-          <div class="sha-box" id="captureManifestBox" style="display:none; margin-top:16px;">
-            <span>manifest.csv Satır Şablonu:</span>
-            <code id="captureManifestRow">—</code>
+      <div class="grid-2-equal">
+        <div class="card">
+          <div class="card-head">
+            <h2>Adli Delil Zinciri Vakaları</h2>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <input id="custodySearchInput" type="text" placeholder="Vaka, analist veya oturum ara..." style="width:210px;" />
+              <button id="btnRefreshLogs" class="btn btn-sm" type="button">Yenile</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Vaka ID</th>
+                  <th>Tarih (UTC)</th>
+                  <th>Dosya &amp; SHA-256</th>
+                  <th>Oturum</th>
+                  <th>Karar</th>
+                  <th>Güven</th>
+                  <th>Rapor</th>
+                </tr>
+              </thead>
+              <tbody id="custodyTableBody"></tbody>
+            </table>
           </div>
         </div>
 
         <div class="card">
-          <h2>Ekranda Tam Boy Görüntüle ve Telefonla Fotoğrafla</h2>
-          <div class="preview-frame">
-            <img id="captureHelperImg" alt="Kalibrasyon sayfası" style="display:none;" />
-            <div class="placeholder" id="capturePlaceholder">Kalibrasyon sayfası burada görüntülenecektir.</div>
+          <div class="card-head">
+            <h2>Belge Görüntüleme Oturumları (Erişim Günlüğü)</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Oturum ID</th>
+                  <th>Kullanıcı</th>
+                  <th>Belge</th>
+                  <th>Zaman (UTC)</th>
+                  <th>Motor</th>
+                  <th>PSNR / SSIM</th>
+                </tr>
+              </thead>
+              <tbody id="accessLogsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: H3 REAL SCREEN-CAMERA CAPTURE & LIVE MANIFEST -->
+    <section id="tab-capture" class="tab-panel">
+      <div class="grid-2">
+        <div class="stack-16">
+          <div class="card">
+            <div class="card-head">
+              <h2>1. H3 Hedef Sayfa Üreticisi</h2>
+            </div>
+            <p class="card-desc">
+              Monitörde filigranlı belgeyi tam boy açarak akıllı telefonunuzla farklı mesafe ve açılardan (30–80 cm, 0–35°) fotoğraflayın.
+            </p>
+            <div class="field">
+              <label for="captureDocSelect">Hedef Belge</label>
+              <select id="captureDocSelect"></select>
+            </div>
+            <div class="field">
+              <label for="captureSessionInput">Oturum Kimliği (Boş = Rastgele)</label>
+              <input id="captureSessionInput" type="number" placeholder="Örn. 500123" />
+            </div>
+            <div class="btn-group">
+              <button id="btnGenerateCapturePage" class="btn btn-primary" type="button">H3 Test Sayfası Oluştur</button>
+            </div>
+            <div id="captureManifestBox" class="field hidden" style="margin-top:12px;">
+              <label>Manifesto Şablon Satırı</label>
+              <code id="captureManifestRow" class="code-line"></code>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>2. Canlı Çekim Kaydet (`manifest.csv`)</h2>
+              <span id="h3DeviceStatus" class="badge">Denetleniyor...</span>
+            </div>
+            <p class="card-desc">
+              Cihazlar arası veri sızıntısını önlemek için eğitim (`phone_A`) ve test (`phone_B`) telefon kimliklerini kesinlikle ayrı tutun.
+            </p>
+
+            <div class="field">
+              <label for="h3PhotoInput">Telefonla Çekilen Fotoğraf</label>
+              <input id="h3PhotoInput" type="file" accept="image/*" />
+            </div>
+
+            <div class="field-row-2">
+              <div class="field">
+                <label for="h3SessionId">Oturum Kimliği</label>
+                <input id="h3SessionId" type="number" placeholder="Örn. 500123" />
+              </div>
+              <div class="field">
+                <label for="h3DeviceId">Cihaz Kimliği</label>
+                <input id="h3DeviceId" type="text" value="phone_A" />
+              </div>
+            </div>
+
+            <div class="field-row-3">
+              <div class="field">
+                <label for="h3ScreenId">Ekran ID</label>
+                <input id="h3ScreenId" type="text" value="screen_1" />
+              </div>
+              <div class="field">
+                <label for="h3DistanceCm">Mesafe (cm)</label>
+                <input id="h3DistanceCm" type="number" value="50" />
+              </div>
+              <div class="field">
+                <label for="h3AngleDeg">Açı (°)</label>
+                <input id="h3AngleDeg" type="number" value="15" />
+              </div>
+            </div>
+
+            <div class="field-row-2">
+              <div class="field">
+                <label for="h3MessagingApp">Aktarım Kanalı</label>
+                <select id="h3MessagingApp">
+                  <option value="none">Doğrudan Kamera</option>
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="telegram">Telegram</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="h3Split">Veri Bölmesi (Split)</label>
+                <select id="h3Split">
+                  <option value="train">train (Eğitim Cihazı)</option>
+                  <option value="test">test (Ayrık Test Cihazı)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="btn-group">
+              <button id="btnSaveH3Capture" class="btn btn-primary" type="button" style="width:100%;">Fotoğrafı H3 Veri Setine Kaydet</button>
+            </div>
+            <div id="h3SaveFeedback" class="callout hidden"></div>
+          </div>
+        </div>
+
+        <div class="stack-16">
+          <div class="card">
+            <div class="card-head">
+              <h2>H3 Saha Veri Seti İlerlemesi &amp; Önizleme</h2>
+              <span id="h3ProgressText" class="badge accent mono">0 / 300 çekim</span>
+            </div>
+            <div class="progress-track"><div id="h3ProgressBar" class="progress-fill"></div></div>
+            <div id="h3SplitSummary" class="card-desc" style="margin-bottom:10px;">Henüz saha çekimi yüklenmedi.</div>
+
+            <div class="preview-stage" style="min-height:300px;">
+              <div id="capturePlaceholder" class="placeholder-box">
+                Soldan "H3 Test Sayfası Oluştur" düğmesine tıkladığınızda kalibrasyon köşeli hedef sayfa burada tam çözünürlükle açılır.
+              </div>
+              <img id="captureHelperImg" class="hidden" alt="H3 çekim hedef sayfası" />
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Son H3 Saha Kayıtları</h2>
+              <button id="btnRefreshH3" class="btn btn-sm" type="button">Listeyi Güncelle</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Görsel</th>
+                    <th>Oturum ID</th>
+                    <th>Cihaz</th>
+                    <th>Mesafe / Açı</th>
+                    <th>Kanal</th>
+                    <th>Split</th>
+                  </tr>
+                </thead>
+                <tbody id="h3RecentTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: ACADEMIC BENCHMARKS & AUDIT -->
+    <section id="tab-academic" class="tab-panel">
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-head">
+          <h2>Akademik Kıyaslama, İstatistiksel Anlamlılık ve Sızıntı Denetimi Özeti</h2>
+          <button id="btnRefreshAcademic" class="btn btn-primary btn-sm" type="button">Raporları Yenile</button>
+        </div>
+        <div id="academicTopStats" class="metrics-grid-4" style="margin-bottom:0;">
+          <div class="metric-box">
+            <span class="metric-label">McNemar Anlamlılık (Tam Kurtarma)</span>
+            <span id="acMcNemar" class="metric-value">—</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Wilcoxon Signed-Rank (Bit Doğruluğu)</span>
+            <span id="acWilcoxon" class="metric-value">—</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Dış OOD Yanlış Pozitif (FPR)</span>
+            <span id="acOodFpr" class="metric-value">—</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">En İyi 2. Aşama Meta-Doğrulayıcı</span>
+            <span id="acBestMeta" class="metric-value">—</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2-equal">
+        <div class="card">
+          <div class="card-head">
+            <h2>Aktif Saldırgan Tehdit Modeli (ONNX vs DWT-DCT)</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Saldırı Türü</th>
+                  <th class="num">ONNX Kurtarma</th>
+                  <th class="num">ONNX Bit Acc</th>
+                  <th class="num">DWT-DCT Kurtarma</th>
+                  <th class="num">DWT-DCT Bit Acc</th>
+                </tr>
+              </thead>
+              <tbody id="acAdversarialBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Bağımsız SRM Steganaliz &amp; 7-Model Meta-Doğrulayıcı</h2>
+          </div>
+          <div class="table-wrap" style="margin-bottom:12px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Hedef Motor</th>
+                  <th>Steganaliz Dedektörü</th>
+                  <th class="num">Test Doğruluk</th>
+                  <th class="num">ROC-AUC</th>
+                </tr>
+              </thead>
+              <tbody id="acStegBody"></tbody>
+            </table>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Meta-Doğrulayıcı Modeli</th>
+                  <th class="num">F1</th>
+                  <th class="num">Slice Min F1</th>
+                  <th class="num">ROC-AUC</th>
+                </tr>
+              </thead>
+              <tbody id="acMetaBody"></tbody>
+            </table>
           </div>
         </div>
       </div>

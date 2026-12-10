@@ -1,7 +1,7 @@
 {
   "project": "forensic-document-watermark",
   "repo": "https://github.com/ParzivalSANN/forensic-document-watermark",
-  "updated_at": "2026-12-09",
+  "updated_at": "2026-12-10",
   "nodes": [
     {"id": "config", "path": "src/forensic_watermark/config.py", "layer": "core"},
     {"id": "coding", "path": "src/forensic_watermark/coding/", "layer": "coding"},
@@ -14,11 +14,14 @@
     {"id": "scanner", "path": "src/forensic_watermark/pipeline/scanner.py", "layer": "pipeline"},
     {"id": "forensics_ml", "path": "src/forensic_watermark/forensics/meta_classifier.py", "layer": "forensics"},
     {"id": "forensics_occ", "path": "src/forensic_watermark/forensics/occlusion_detector.py", "layer": "forensics"},
+    {"id": "forensics_adv", "path": "src/forensic_watermark/forensics/adversarial.py", "layer": "forensics"},
+    {"id": "forensics_xai", "path": "src/forensic_watermark/forensics/explainability.py", "layer": "forensics"},
     {"id": "training", "path": "src/forensic_watermark/training/", "layer": "training"},
     {"id": "server", "path": "src/forensic_watermark/server/", "layer": "server"},
     {"id": "notebooks", "path": "notebooks/", "layer": "experiments"},
     {"id": "tests", "path": "tests/", "layer": "verification"},
     {"id": "stress_suite", "path": "scripts/run_stress_suite.py", "layer": "evaluation"},
+    {"id": "adversarial_suite", "path": "scripts/run_adversarial_suite.py", "layer": "evaluation"},
     {"id": "leakage_ood_audit", "path": "scripts/run_leakage_and_ood_audit.py", "layer": "audit"}
   ],
   "edges": [
@@ -45,7 +48,10 @@
     {"from": "forensics_occ", "to": "forensics_ml"},
     {"from": "forensics_occ", "to": "server"},
     {"from": "training", "to": "notebooks"},
-    {"from": "forensics_ml", "to": "notebooks"}
+    {"from": "forensics_ml", "to": "notebooks"},
+    {"from": "forensics_xai", "to": "server"},
+    {"from": "forensics_adv", "to": "server"},
+    {"from": "forensics_adv", "to": "adversarial_suite"}
   ],
   "invariants": {
     "synthetic_split_level": "page-level + disjoint _SPLIT_POOLS (text & fonts)",
@@ -53,7 +59,7 @@
     "meta_classifier_scaling": "StandardScaler fit strictly on X_train inside sklearn Pipeline"
   },
   "verified_metrics": {
-    "pytest": "35 passed",
+    "pytest": "39 passed",
     "colab_t4_40ep_peak_epoch32": {
       "val_bit_acc": 0.98047,
       "val_word_recovery": 0.93812,
@@ -127,6 +133,19 @@
       "external_24_pages_deepscan_fpr": 0,
       "meta_verifier_no_ecc_hard_ood_svm_f1": 0.8,
       "breaking_jpeg_q20_bit_acc": 0.7301
+    },
+    "adversarial_suite_onnx_vs_dwt": {
+      "pages_per_attack": 10,
+      "onnx_bilateral_recovery": 1.0,
+      "onnx_median_3x3_recovery": 1.0,
+      "onnx_median_5x5_recovery": 1.0,
+      "onnx_nlm_recovery": 1.0,
+      "onnx_print_scan_recovery": 1.0,
+      "onnx_otsu_recovery": 0.0,
+      "onnx_collusion_recovery": 0.0,
+      "mcnemar_p_value": 4.251e-08,
+      "wilcoxon_p_value": 1.660e-10,
+      "srm_rf_auc_no_gan": 0.9838
     }
   }
 }

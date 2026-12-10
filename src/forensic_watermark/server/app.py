@@ -117,6 +117,9 @@ def create_app(
         doc_cond = ap.get("document_condition", "—")
         scan_pass = ap.get("scan_pass_used", "—")
         cap_grade = ap.get("capture_quality_grade", "—")
+        enfsi_log10 = ap.get("enfsi_log10_lr", "—")
+        enfsi_scale = ap.get("enfsi_verbal_scale", "—")
+        collusion_st = ap.get("collusion_status", "NONE")
         html_body = f"""<!doctype html>
 <html lang="tr">
 <head>
@@ -129,7 +132,7 @@ def create_app(
     th, td {{ text-align: left; padding: 8px 10px; border: 1px solid #cbd5e1; font-size: 13px; }}
     th {{ background: #f1f5f9; width: 260px; }}
     code {{ font-family: Consolas, monospace; font-size: 12px; }}
-    .notice {{ background: #f8fafc; border-left: 4px solid #0284c7; padding: 12px; font-size: 12px; margin-top: 20px; }}
+    .notice {{ background: #f8fafc; border-left: 4px solid #1b4d7a; padding: 12px; font-size: 12px; margin-top: 20px; }}
   </style>
 </head>
 <body>
@@ -141,6 +144,8 @@ def create_app(
     <tr><th>Delil Dosyası</th><td>{html.escape(rec['evidence_filename'])} ({rec['evidence_size_bytes']} bayt)</td></tr>
     <tr><th>Delil SHA-256 Özeti</th><td><code>{html.escape(rec['evidence_sha256'])}</code></td></tr>
     <tr><th>Karar (Verdict)</th><td><strong>{html.escape(rec['verdict'])}</strong></td></tr>
+    <tr><th>ENFSI Olabilirlik Oranı (LR)</th><td><strong>log10(LR) = {html.escape(str(enfsi_log10))}</strong> | {html.escape(str(enfsi_scale))}</td></tr>
+    <tr><th>İşbirliği / Anomali Tespiti</th><td>{html.escape(str(collusion_st))}</td></tr>
     <tr><th>Belge Müdahale Sınıfı</th><td>{html.escape(str(doc_cond))}</td></tr>
     <tr><th>Tarama Geçişi / Çekim Kalitesi</th><td>{html.escape(str(scan_pass))} | {html.escape(str(cap_grade))}</td></tr>
     <tr><th>Kurtarılan Oturum Kimliği</th><td>{rec['recovered_session_id']}</td></tr>
@@ -152,7 +157,7 @@ def create_app(
     <tr><th>Eşleşen Erişim Günlüğü</th><td>Kullanıcı: {html.escape(str(matched.get('user_id', '—')))} | Belge: {html.escape(str(matched.get('document_title', '—')))} | Zaman: {html.escape(str(matched.get('created_at_utc', '—')))}</td></tr>
   </table>
   <div class="notice">
-    <strong>Hukuki ve Teknik Not:</strong> Sistem çıktısı tek başına delil değil, delil zinciri kaydı ve nicel güven skoru ile sunulan bir soruşturma ipucudur. Oturum günlükleri KVKK kapsamında yalnızca yetkili erişim ve tanımlı saklama süresiyle tutulur.
+    <strong>Hukuki ve Teknik Not:</strong> Sistem çıktısı tek başına delil değil, delil zinciri kaydı ve ENFSI olasılıksal destek ölçeği ile sunulan bir soruşturma ipucudur. Oturum günlükleri KVKK kapsamında yalnızca yetkili erişim ve tanımlı saklama süresiyle tutulur.
   </div>
 </body>
 </html>"""
@@ -187,6 +192,78 @@ def create_app(
             seed=seed,
             include_redaction=include_redaction,
         )
+
+    @app.post("/api/demo/simulate-attack")
+    async def simulate_attack(
+        file: UploadFile = File(...),
+        attack_type: str = Form("exam_marks"),
+        engine: str = Form("auto"),
+        seed: int = Form(42),
+    ) -> dict[str, Any]:
+        raw = await file.read()
+        if not raw:
+            raise HTTPException(status_code=400, detail="Empty image uploaded")
+        try:
+            return service.simulate_attack_on_image(
+                image_bytes=raw,
+                attack_type=attack_type,
+                engine_name=engine,
+                seed=seed,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/h3/save-capture")
+    async def save_h3_capture(
+        file: UploadFile = File(...),
+        session_id: int = Form(...),
+        device_id: str = Form("phone_A"),
+        screen_id: str = Form("screen_1"),
+        distance_cm: float = Form(50.0),
+        angle_deg: float = Form(15.0),
+        messaging_app: str = Form("none"),
+        split: str = Form("train"),
+        corners_json: str = Form(""),
+    ) -> dict[str, Any]:
+        raw = await file.read()
+        if not raw:
+            raise HTTPException(status_code=400, detail="Empty photo uploaded")
+        return service.save_h3_capture(
+            image_bytes=raw,
+            filename=file.filename or "capture.jpg",
+            session_id=session_id,
+            device_id=device_id,
+            screen_id=screen_id,
+            distance_cm=distance_cm,
+            angle_deg=angle_deg,
+            messaging_app=messaging_app,
+            split=split,
+            corners_json=corners_json,
+        )
+
+    @app.get("/api/h3/manifest")
+    def get_h3_manifest() -> dict[str, Any]:
+        return service.get_h3_manifest_summary()
+
+    @app.get("/api/academic/summary")
+    def get_academic_summary() -> dict[str, Any]:
+        sources = {
+            "eval_trained": Path("runs/eval_trained/evaluation_results.json"),
+            "stress_suite": Path("runs/academic_report/stress_suite_results.json"),
+            "meta_verifier": Path("runs/academic_onnx/meta_benchmark_results.json"),
+            "leakage_ood_audit": Path("runs/leakage_ood_audit/audit_results.json"),
+            "adversarial_suite": Path("runs/adversarial_eval/adversarial_results.json"),
+        }
+        payload: dict[str, Any] = {}
+        for key, path in sources.items():
+            if path.is_file():
+                try:
+                    payload[key] = json.loads(path.read_text(encoding="utf-8"))
+                except Exception:
+                    payload[key] = None
+            else:
+                payload[key] = None
+        return payload
 
     static_dir = Path(__file__).parent / "static"
     if static_dir.is_dir():
