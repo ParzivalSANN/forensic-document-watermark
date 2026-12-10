@@ -59,9 +59,10 @@ async function init() {
 
     const pill = $('engineStatusPill');
     const onnxOk = Boolean(health.onnx_available);
+    const activeEngine = health.active_auto_engine || health.default_engine || '—';
     pill.innerHTML = `
       <span class="status-dot ${onnxOk ? '' : 'warn'}"></span>
-      <span>ONNX: <strong>${onnxOk ? 'Aktif' : 'Beklemede'}</strong> | Aktif Motor: <strong>${escapeHtml(health.default_engine)}</strong></span>
+      <span>ONNX: <strong>${onnxOk ? 'Aktif' : 'Beklemede'}</strong> | Aktif Motor: <strong>${escapeHtml(activeEngine)}</strong></span>
     `;
 
     const docs = docsPayload.documents || [];
