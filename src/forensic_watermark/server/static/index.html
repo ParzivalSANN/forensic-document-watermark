@@ -27,6 +27,11 @@
       </div>
     </div>
     <div class="topbar-right">
+      <select id="roleSelect" aria-label="Kullanıcı Rolü" style="width:auto; padding:6px 10px; font-size:12px; border-radius:999px;">
+        <option value="admin">Rol: Yönetici (Tüm Modüller)</option>
+        <option value="proctor">Rol: Sınav Gözetmeni</option>
+        <option value="analyst">Rol: Adli Bilişim Uzmanı</option>
+      </select>
       <div id="engineStatusPill" class="status-pill">
         <span class="status-dot"></span>
         <span>Sistem kontrol ediliyor...</span>
@@ -766,9 +771,16 @@
             <span>Sayfa üstüne görünür öğrenci numarası/ad bandı da bas</span>
           </label>
 
-          <div style="display:flex; align-items:center; justify-content:space-between; margin:10px 0 6px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin:10px 0 6px; flex-wrap:wrap;">
             <strong style="font-size:12.5px; color:#fff;">Öğrenci Listesi</strong>
-            <button id="btnAddExamStudent" class="btn btn-sm" type="button">+ Öğrenci Ekle</button>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <label class="btn btn-sm" style="cursor:pointer;">
+                <span>CSV / Excel Yükle</span>
+                <input id="examRosterFile" type="file" accept=".csv,.xlsx,.xlsm" style="display:none;" />
+              </label>
+              <a href="/api/exams/template-csv" class="btn btn-sm" download="ogrenci_listesi_sablon.csv">Şablon CSV</a>
+              <button id="btnAddExamStudent" class="btn btn-sm" type="button">+ Öğrenci</button>
+            </div>
           </div>
           <div id="examStudentRows" class="stack-16" style="gap:8px; margin-bottom:12px;"></div>
 
@@ -847,9 +859,16 @@
             <input id="corpFileInput" type="file" accept=".png,.jpg,.jpeg,.pdf,.txt" />
           </div>
 
-          <div style="display:flex; align-items:center; justify-content:space-between; margin:10px 0 6px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin:10px 0 6px; flex-wrap:wrap;">
             <strong style="font-size:12.5px; color:#fff;">Hedef Personel ve Bilgisayarlar (PC)</strong>
-            <button id="btnAddCorpRecipient" class="btn btn-sm" type="button">+ PC / Personel Ekle</button>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <label class="btn btn-sm" style="cursor:pointer;">
+                <span>CSV / Excel Yükle</span>
+                <input id="corpRosterFile" type="file" accept=".csv,.xlsx,.xlsm" style="display:none;" />
+              </label>
+              <a href="/api/corporate/template-csv" class="btn btn-sm" download="kurumsal_pc_sablon.csv">Şablon CSV</a>
+              <button id="btnAddCorpRecipient" class="btn btn-sm" type="button">+ PC Ekle</button>
+            </div>
           </div>
           <div id="corpRecipientRows" class="stack-16" style="gap:8px; margin-bottom:12px;"></div>
 
@@ -862,7 +881,30 @@
         <div class="card">
           <div class="card-head">
             <h2>Dosya Hangi PC'lere Gitti? (Canlı İzleme Tablosu)</h2>
-            <button id="btnRefreshCorp" class="btn btn-sm" type="button">Güncelle</button>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <input id="corpSearchInput" type="text" placeholder="Personel, birim veya PC ara..." style="width:170px; padding:5px 10px;" />
+              <a href="/api/corporate/audit-export?format=csv" class="btn btn-sm" download="kurumsal_pc_denetim_raporu.csv">Denetim CSV</a>
+              <a href="/api/corporate/audit-export?format=html" class="btn btn-sm btn-primary" target="_blank" rel="noopener">Yönetici Raporu</a>
+              <button id="btnRefreshCorp" class="btn btn-sm" type="button">Güncelle</button>
+            </div>
+          </div>
+          <div class="metrics-grid-4" style="margin-bottom:12px;">
+            <div class="metric-box">
+              <span class="metric-label">Hedef PC Sayısı</span>
+              <span id="corpKpiTotal" class="metric-value">0</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">İndiren PC</span>
+              <span id="corpKpiDownloaded" class="metric-value" style="color:var(--ok);">0</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">Bekleyen PC</span>
+              <span id="corpKpiPending" class="metric-value" style="color:var(--warn);">0</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">Toplam İndirme</span>
+              <span id="corpKpiTotalDl" class="metric-value" style="color:var(--cyan);">0</span>
+            </div>
           </div>
           <p class="card-desc">
             İndirme bağlantısına basıldığında cihazın IP ve indirme sayısı kaydedilir. <strong>"WhatsApp/Sızdır →"</strong> ile kopyanın kurum içi sızıntı tespitini test edebilirsiniz.

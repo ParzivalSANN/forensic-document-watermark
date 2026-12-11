@@ -59,7 +59,7 @@
     "meta_classifier_scaling": "StandardScaler fit strictly on X_train inside sklearn Pipeline"
   },
   "verified_metrics": {
-    "pytest": "45 passed",
+    "pytest": "47 passed",
     "funsd_50pages_zero_shot": {
       "pages_evaluated": 50,
       "mean_embed_psnr_db": 39.477,

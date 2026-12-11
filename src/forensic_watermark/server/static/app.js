@@ -1058,6 +1058,27 @@ if ($('btnAddExamStudent')) {
   $('btnAddExamStudent').addEventListener('click', () => appendExamStudentRow());
 }
 
+if ($('examRosterFile')) {
+  $('examRosterFile').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('file', file);
+    try {
+      const res = await fetch('/api/exams/parse-roster', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Liste okunamadı');
+      $('examStudentRows').innerHTML = '';
+      (data.students || []).forEach(appendExamStudentRow);
+      showToast(`${data.count} öğrenci listeden yüklendi.`, 'ok');
+    } catch (err) {
+      showToast(`Liste hatası: ${err.message}`, 'err');
+    } finally {
+      e.target.value = '';
+    }
+  });
+}
+
 async function leakDistributionCopyAndAnalyze(sessionId, attackType) {
   try {
     showToast(`#${sessionId} kopyası alınıp ${attackType} uygulanıyor...`, 'info');
@@ -1197,44 +1218,87 @@ if ($('btnAddCorpRecipient')) {
   $('btnAddCorpRecipient').addEventListener('click', () => appendCorpRecipientRow());
 }
 
+if ($('corpRosterFile')) {
+  $('corpRosterFile').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('file', file);
+    try {
+      const res = await fetch('/api/corporate/parse-roster', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Personel/PC listesi okunamadı');
+      $('corpRecipientRows').innerHTML = '';
+      (data.recipients || []).forEach(appendCorpRecipientRow);
+      showToast(`${data.count} personel/PC listeden yüklendi.`, 'ok');
+    } catch (err) {
+      showToast(`Liste hatası: ${err.message}`, 'err');
+    } finally {
+      e.target.value = '';
+    }
+  });
+}
+
+let corpRecordsCache = [];
+
+function renderCorporateTable() {
+  const q = (($('corpSearchInput') && $('corpSearchInput').value) || '').trim().toLowerCase();
+  const tbody = $('corpRecordsBody');
+  if (!tbody) return;
+  const records = corpRecordsCache.filter((r) => {
+    if (!q) return true;
+    return `${r.employee_name} ${r.department} ${r.pc_hostname} ${r.pc_ip} ${r.document_title}`.toLowerCase().includes(q);
+  });
+  tbody.innerHTML = '';
+  if (!records.length) {
+    tbody.innerHTML = '<tr><td colspan="6" style="color:var(--text-muted);">Eşleşen kurumsal dağıtım bulunamadı.</td></tr>';
+    return;
+  }
+  records.forEach((r) => {
+    const isDl = r.status === 'DOWNLOADED';
+    const statusBadge = isDl
+      ? `<span class="badge ok">İndirildi (${r.download_count}×)</span>`
+      : `<span class="badge warn">Bekliyor</span>`;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><strong>${escapeHtml(r.employee_name)}</strong><br><span style="color:var(--text-muted);font-size:11px;">${escapeHtml(r.department)}</span></td>
+      <td class="mono"><strong>${escapeHtml(r.pc_hostname)}</strong><br><span style="color:var(--text-muted);font-size:11px;">${escapeHtml(r.pc_ip)}</span></td>
+      <td>${escapeHtml(r.document_title)}<br><span class="badge" style="margin-top:2px;">${escapeHtml(r.classification)}</span></td>
+      <td>${statusBadge}</td>
+      <td>
+        <a href="/api/corporate/download/${encodeURIComponent(r.download_token)}?fmt=pdf" class="btn btn-sm cp-dl-link" target="_blank" rel="noopener">PDF İndir</a>
+      </td>
+      <td>
+        <button class="btn btn-sm btn-emerald cp-leak-btn" data-sid="${r.session_id}" type="button">WhatsApp/Sızdır →</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+  tbody.querySelectorAll('.cp-dl-link').forEach((a) => {
+    a.addEventListener('click', () => setTimeout(refreshCorporateDistributions, 800));
+  });
+  tbody.querySelectorAll('.cp-leak-btn').forEach((btn) => {
+    btn.addEventListener('click', () => leakDistributionCopyAndAnalyze(btn.dataset.sid, 'whatsapp_compress'));
+  });
+}
+
+if ($('corpSearchInput')) {
+  $('corpSearchInput').addEventListener('input', renderCorporateTable);
+}
+
 async function refreshCorporateDistributions() {
   try {
     const res = await fetch('/api/corporate/distributions');
     const data = await res.json();
-    const records = data.records || [];
-    const tbody = $('corpRecordsBody');
-    if (!tbody) return;
-    tbody.innerHTML = '';
-    if (!records.length) {
-      tbody.innerHTML = '<tr><td colspan="6" style="color:var(--text-muted);">Henüz kurumsal dağıtım oluşturulmadı. Soldan başlatın.</td></tr>';
-      return;
-    }
-    records.forEach((r) => {
-      const isDl = r.status === 'DOWNLOADED';
-      const statusBadge = isDl
-        ? `<span class="badge ok">İndirildi (${r.download_count}×)</span>`
-        : `<span class="badge warn">Bekliyor</span>`;
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td><strong>${escapeHtml(r.employee_name)}</strong><br><span style="color:var(--text-muted);font-size:11px;">${escapeHtml(r.department)}</span></td>
-        <td class="mono"><strong>${escapeHtml(r.pc_hostname)}</strong><br><span style="color:var(--text-muted);font-size:11px;">${escapeHtml(r.pc_ip)}</span></td>
-        <td>${escapeHtml(r.document_title)}<br><span class="badge" style="margin-top:2px;">${escapeHtml(r.classification)}</span></td>
-        <td>${statusBadge}</td>
-        <td>
-          <a href="/api/corporate/download/${encodeURIComponent(r.download_token)}?fmt=pdf" class="btn btn-sm cp-dl-link" target="_blank" rel="noopener">PDF İndir</a>
-        </td>
-        <td>
-          <button class="btn btn-sm btn-emerald cp-leak-btn" data-sid="${r.session_id}" type="button">WhatsApp/Sızdır →</button>
-        </td>
-      `;
-      tbody.appendChild(tr);
-    });
-    tbody.querySelectorAll('.cp-dl-link').forEach((a) => {
-      a.addEventListener('click', () => setTimeout(refreshCorporateDistributions, 800));
-    });
-    tbody.querySelectorAll('.cp-leak-btn').forEach((btn) => {
-      btn.addEventListener('click', () => leakDistributionCopyAndAnalyze(btn.dataset.sid, 'whatsapp_compress'));
-    });
+    corpRecordsCache = data.records || [];
+    const total = corpRecordsCache.length;
+    const dlPcs = corpRecordsCache.filter((r) => r.status === 'DOWNLOADED').length;
+    const totalDl = corpRecordsCache.reduce((acc, r) => acc + Number(r.download_count || 0), 0);
+    if ($('corpKpiTotal')) $('corpKpiTotal').textContent = String(total);
+    if ($('corpKpiDownloaded')) $('corpKpiDownloaded').textContent = String(dlPcs);
+    if ($('corpKpiPending')) $('corpKpiPending').textContent = String(total - dlPcs);
+    if ($('corpKpiTotalDl')) $('corpKpiTotalDl').textContent = String(totalDl);
+    renderCorporateTable();
   } catch (err) {
     console.error(err);
   }
@@ -1288,6 +1352,27 @@ if ($('btnCreateCorpDist')) {
       btn.disabled = false;
       btn.textContent = "Her PC'ye Özel İmzalı Kopya Oluştur";
     }
+  });
+}
+
+const ROLE_TABS = {
+  admin: ['viewer', 'analyze', 'custody', 'capture', 'academic', 'exams', 'corporate'],
+  proctor: ['exams', 'analyze', 'custody'],
+  analyst: ['analyze', 'custody', 'academic', 'viewer'],
+};
+
+if ($('roleSelect')) {
+  $('roleSelect').addEventListener('change', (e) => {
+    const allowed = ROLE_TABS[e.target.value] || ROLE_TABS.admin;
+    let firstVisibleBtn = null;
+    let activeStillVisible = false;
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      const ok = allowed.includes(btn.dataset.tab);
+      btn.classList.toggle('hidden', !ok);
+      if (ok && !firstVisibleBtn) firstVisibleBtn = btn;
+      if (ok && btn.classList.contains('active')) activeStillVisible = true;
+    });
+    if (!activeStillVisible && firstVisibleBtn) firstVisibleBtn.click();
   });
 }
 

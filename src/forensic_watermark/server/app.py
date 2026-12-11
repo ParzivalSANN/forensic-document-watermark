@@ -372,6 +372,69 @@ def create_app(
             headers={"Content-Disposition": f'attachment; filename="{dl_name}"'},
         )
 
+    @app.get("/api/exams/template-csv")
+    def exam_roster_template():
+        csv_body = (
+            "student_no,student_name,exam_room,booklet_group\n"
+            "220104011,Zeynep Kaya,Amfi B2,A\n"
+            "220104024,Emre Demir,Amfi B2,B\n"
+            "220104037,Elif Arslan,Salon C1,A\n"
+            "220104052,Kerem Şahin,Salon C1,B\n"
+        )
+        return Response(
+            content=b"\xef\xbb\xbf" + csv_body.encode("utf-8"),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="ogrenci_listesi_sablon.csv"'},
+        )
+
+    @app.post("/api/exams/parse-roster")
+    async def parse_exam_roster(file: UploadFile = File(...)) -> dict[str, Any]:
+        raw = await file.read()
+        if not raw:
+            raise HTTPException(status_code=400, detail="Boş liste dosyası.")
+        try:
+            students = service.parse_student_roster_file(raw, file.filename or "roster.csv")
+            return {"count": len(students), "students": students}
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/corporate/template-csv")
+    def corporate_roster_template():
+        csv_body = (
+            "employee_name,employee_email,department,pc_hostname,pc_ip\n"
+            "Ahmet Yılmaz,ahmet.yilmaz@kurum.local,Finans,FIN-PC-014,10.10.2.14\n"
+            "Merve Çelik,merve.celik@kurum.local,Hukuk,HUKUK-NB-007,10.10.4.7\n"
+            "Caner Aydın,caner.aydin@kurum.local,Bilgi İşlem,BT-WS-022,10.10.1.22\n"
+            "Selin Aksoy,selin.aksoy@kurum.local,Yönetim,YNT-MAC-003,10.10.9.3\n"
+        )
+        return Response(
+            content=b"\xef\xbb\xbf" + csv_body.encode("utf-8"),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="kurumsal_pc_sablon.csv"'},
+        )
+
+    @app.post("/api/corporate/parse-roster")
+    async def parse_corporate_roster(file: UploadFile = File(...)) -> dict[str, Any]:
+        raw = await file.read()
+        if not raw:
+            raise HTTPException(status_code=400, detail="Boş liste dosyası.")
+        try:
+            recipients = service.parse_corporate_roster_file(raw, file.filename or "pc_roster.csv")
+            return {"count": len(recipients), "recipients": recipients}
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/corporate/audit-export")
+    def corporate_audit_export(format: str = "csv"):
+        raw, media, fname = service.export_corporate_audit(fmt=format)
+        if format.lower() == "html":
+            return HTMLResponse(content=raw.decode("utf-8"))
+        return Response(
+            content=raw,
+            media_type=media,
+            headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+        )
+
     static_dir = Path(__file__).parent / "static"
     if static_dir.is_dir():
         app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="static")

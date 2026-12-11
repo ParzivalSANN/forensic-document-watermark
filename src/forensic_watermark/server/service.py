@@ -917,3 +917,227 @@ class ForensicWatermarkService:
         safe_pc = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in info["pc_hostname"])
         dl_name = f"{safe_pc}_{info['session_id']}.{ext}"
         return file_path.read_bytes(), media, dl_name
+
+    @staticmethod
+    def _normalize_header(col: str) -> str:
+        tr_map = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")
+        cleaned = str(col or "").translate(tr_map).lower().strip()
+        return "".join(ch if ch.isalnum() else "_" for ch in cleaned).strip("_")
+
+    @classmethod
+    def _read_tabular_rows(cls, file_bytes: bytes, filename: str) -> list[dict[str, str]]:
+        """Parse UTF-8/CP1254 CSV (comma or semicolon) or .xlsx sheets into normalized dict rows."""
+        fname = (filename or "").lower()
+        raw_rows: list[list[str]] = []
+
+        if fname.endswith(".xlsx") or fname.endswith(".xlsm"):
+            import openpyxl
+
+            wb = openpyxl.load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
+            try:
+                ws = wb.active
+                for row in ws.iter_rows(values_only=True):
+                    vals = ["" if v is None else str(v).strip() for v in row]
+                    if any(vals):
+                        raw_rows.append(vals)
+            finally:
+                wb.close()
+        else:
+            text = None
+            for enc in ("utf-8-sig", "utf-8", "cp1254", "latin-1"):
+                try:
+                    text = file_bytes.decode(enc)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            if text is None:
+                raise ValueError("CSV dosya kodlaması okunamadı.")
+            first_line = next((ln for ln in text.splitlines() if ln.strip()), "")
+            delim = ";" if first_line.count(";") > first_line.count(",") else ","
+            reader = csv.reader(io.StringIO(text), delimiter=delim)
+            for row in reader:
+                vals = [str(v).strip() for v in row]
+                if any(vals):
+                    raw_rows.append(vals)
+
+        if len(raw_rows) < 2:
+            raise ValueError("Liste dosyasında başlık ve en az 1 veri satırı bulunmalıdır.")
+
+        headers = [cls._normalize_header(h) for h in raw_rows[0]]
+        parsed: list[dict[str, str]] = []
+        for vals in raw_rows[1:]:
+            row_dict = {headers[i]: (vals[i] if i < len(vals) else "") for i in range(len(headers)) if headers[i]}
+            if any(row_dict.values()):
+                parsed.append(row_dict)
+        return parsed
+
+    @classmethod
+    def parse_student_roster_file(cls, file_bytes: bytes, filename: str) -> list[dict[str, str]]:
+        """Map uploaded CSV/XLSX student list into normalized exam student dicts."""
+        rows = cls._read_tabular_rows(file_bytes, filename)
+        out: list[dict[str, str]] = []
+        for idx, r in enumerate(rows):
+            s_no = (
+                r.get("student_no")
+                or r.get("ogrenci_no")
+                or r.get("no")
+                or r.get("numara")
+                or f"OGR-{idx + 1:03d}"
+            )
+            s_name = (
+                r.get("student_name")
+                or r.get("ad_soyad")
+                or r.get("ad")
+                or r.get("isim")
+                or r.get("name")
+                or ""
+            )
+            s_room = r.get("exam_room") or r.get("salon") or r.get("sinif") or r.get("room") or "Salon A1"
+            s_grp = r.get("booklet_group") or r.get("grup") or r.get("kitapcik") or r.get("group") or "A"
+            if s_no or s_name:
+                out.append(
+                    {
+                        "student_no": s_no.strip(),
+                        "student_name": (s_name or f"Öğrenci {idx + 1}").strip(),
+                        "exam_room": s_room.strip(),
+                        "booklet_group": s_grp.strip()[:4] or "A",
+                    }
+                )
+        if not out:
+            raise ValueError("Geçerli öğrenci satırı bulunamadı.")
+        return out
+
+    @classmethod
+    def parse_corporate_roster_file(cls, file_bytes: bytes, filename: str) -> list[dict[str, str]]:
+        """Map uploaded CSV/XLSX employee/PC roster into normalized corporate recipient dicts."""
+        rows = cls._read_tabular_rows(file_bytes, filename)
+        out: list[dict[str, str]] = []
+        for idx, r in enumerate(rows):
+            name = (
+                r.get("employee_name")
+                or r.get("ad_soyad")
+                or r.get("personel")
+                or r.get("kullanici")
+                or r.get("name")
+                or ""
+            )
+            email = r.get("employee_email") or r.get("eposta") or r.get("e_posta") or r.get("email") or f"personel{idx + 1}@kurum.local"
+            dept = r.get("department") or r.get("departman") or r.get("birim") or "Genel"
+            pc = r.get("pc_hostname") or r.get("pc") or r.get("bilgisayar") or r.get("bilgisayar_adi") or r.get("hostname") or f"PC-{idx + 1:03d}"
+            ip = r.get("pc_ip") or r.get("ip") or r.get("ip_adresi") or f"10.10.1.{20 + idx}"
+            if name or pc:
+                out.append(
+                    {
+                        "employee_name": (name or f"Personel {idx + 1}").strip(),
+                        "employee_email": email.strip(),
+                        "department": dept.strip(),
+                        "pc_hostname": pc.strip(),
+                        "pc_ip": ip.strip(),
+                    }
+                )
+        if not out:
+            raise ValueError("Geçerli personel / PC satırı bulunamadı.")
+        return out
+
+    def export_corporate_audit(self, fmt: str = "csv") -> tuple[bytes, str, str]:
+        """Export complete corporate PC distribution & cross-referenced forensic leak audit (CSV or HTML)."""
+        import html as _html
+
+        records = self.db.list_corporate_distributions(limit=1000)
+        custody = self.db.list_custody_records(limit=1000)
+        case_by_sid: dict[int, list[dict[str, Any]]] = {}
+        for c in custody:
+            sid = c.get("recovered_session_id")
+            if sid is not None and c.get("crc_valid"):
+                case_by_sid.setdefault(int(sid), []).append(c)
+
+        if fmt.lower() == "html":
+            total_pcs = len(records)
+            downloaded = sum(1 for r in records if r["status"] == "DOWNLOADED")
+            pending = total_pcs - downloaded
+            leaked_pcs = sum(1 for r in records if int(r["session_id"]) in case_by_sid)
+
+            rows_html = []
+            for r in records:
+                sid = int(r["session_id"])
+                matched_cases = case_by_sid.get(sid, [])
+                leak_html = (
+                    f'<strong style="color:#b91c1c;">TESPİT EDİLDİ ({_html.escape(matched_cases[0]["case_id"])})</strong>'
+                    if matched_cases
+                    else '<span style="color:#0f766e;">Temiz / Sızıntı Kaydı Yok</span>'
+                )
+                rows_html.append(
+                    f"<tr>"
+                    f"<td>{_html.escape(r['employee_name'])}<br><small>{_html.escape(r['employee_email'])}</small></td>"
+                    f"<td>{_html.escape(r['department'])}</td>"
+                    f"<td><code>{_html.escape(r['pc_hostname'])}</code> ({_html.escape(r['pc_ip'])})</td>"
+                    f"<td>{_html.escape(r['document_title'])}</td>"
+                    f"<td>{_html.escape(r['status'])} ({r['download_count']}×)</td>"
+                    f"<td><code>{sid}</code></td>"
+                    f"<td>{leak_html}</td>"
+                    f"</tr>"
+                )
+            html_doc = f"""<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <title>Kurumsal Belge &amp; PC Dağıtım Denetim Raporu</title>
+  <style>
+    body {{ font-family: 'Segoe UI', Arial, sans-serif; margin: 32px; color: #0f172a; }}
+    h1 {{ font-size: 20px; border-bottom: 2px solid #1b4d7a; padding-bottom: 8px; }}
+    .kpis {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 16px 0 22px; }}
+    .kpi {{ border: 1px solid #cbd5e1; background: #f8fafc; padding: 10px 14px; border-radius: 6px; }}
+    .kpi small {{ color: #64748b; display: block; }}
+    .kpi strong {{ font-size: 20px; }}
+    table {{ width: 100%; border-collapse: collapse; font-size: 12.5px; }}
+    th, td {{ border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; vertical-align: top; }}
+    th {{ background: #1b4d7a; color: #fff; }}
+  </style>
+</head>
+<body>
+  <h1>Kurumsal Belge Dağıtım ve PC İzleme Denetim Raporu</h1>
+  <p>Oluşturulma (UTC): <code>{datetime.now(timezone.utc).isoformat()}</code></p>
+  <div class="kpis">
+    <div class="kpi"><small>Toplam Hedef PC</small><strong>{total_pcs}</strong></div>
+    <div class="kpi"><small>İndiren PC</small><strong>{downloaded}</strong></div>
+    <div class="kpi"><small>Bekleyen PC</small><strong>{pending}</strong></div>
+    <div class="kpi"><small>Adli Sızıntı Eşleşmesi</small><strong style="color:#b91c1c;">{leaked_pcs}</strong></div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Personel</th>
+        <th>Departman</th>
+        <th>Bilgisayar (PC) &amp; IP</th>
+        <th>Belge</th>
+        <th>İndirme Durumu</th>
+        <th>Takip ID</th>
+        <th>Adli Sızıntı Durumu</th>
+      </tr>
+    </thead>
+    <tbody>
+      {''.join(rows_html) if rows_html else '<tr><td colspan="7">Henüz dağıtım kaydı yok.</td></tr>'}
+    </tbody>
+  </table>
+</body>
+</html>"""
+            return html_doc.encode("utf-8"), "text/html; charset=utf-8", "kurumsal_pc_denetim_raporu.html"
+
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow([
+            "distribution_id", "session_id", "employee_name", "employee_email",
+            "department", "pc_hostname", "pc_ip", "document_title", "classification",
+            "status", "download_count", "last_downloaded_utc", "last_client_ip", "matched_custody_cases",
+        ])
+        for r in records:
+            sid = int(r["session_id"])
+            matched = ";".join(c["case_id"] for c in case_by_sid.get(sid, []))
+            writer.writerow([
+                r["distribution_id"], sid, r["employee_name"], r["employee_email"],
+                r["department"], r["pc_hostname"], r["pc_ip"], r["document_title"], r["classification"],
+                r["status"], r["download_count"], r.get("last_downloaded_utc") or "",
+                r.get("last_client_ip") or "", matched,
+            ])
+        bom_bytes = b"\xef\xbb\xbf" + buf.getvalue().encode("utf-8")
+        return bom_bytes, "text/csv; charset=utf-8", "kurumsal_pc_denetim_raporu.csv"

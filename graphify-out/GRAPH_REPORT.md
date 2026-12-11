@@ -176,6 +176,10 @@ flowchart LR
   - **Pipeline & Multi-Page PDF Upgrades (`scanner.py`, `service.py`):** Added `multi_scale_search` (`0.80x–1.25x`) to `adaptive_deep_scan` with `_confirm_candidate` zero-FPR gating, and upgraded `create_exam_batch` & `create_corporate_distribution` with `render_document_pages` + `_embed_and_save_multipage` so multi-page PDFs embed the tracking `session_id` across every page.
   - **Next-Gen Architecture `doc_residual_v2` (`encoder.py`, `decoder.py`, `watermark_net.py`, `configs/v2_hardened.yaml`, `notebooks/02_experiments_ablations_eval.ipynb` Section 9):** Built SE-attention multi-scale `DocumentWatermarkEncoderV2` + `SRMResidualStem` (3 fixed 5×5 SRM high-pass filters concatenated with RGB) + `DocumentWatermarkDecoderV2`, wired `configs/v2_hardened.yaml` (`Q25` JPEG, `0.07` perspective, `multi_domain`, `SRM-PatchGAN`, `50` epochs) ready for Colab T4 GPU training (`25` notebook cells).
   - Verified **`45 / 45` tests passing (`pytest -v`)** including `tests/test_v2_and_multipage.py`.
+- [x] **Step 15 — Toplu CSV/Excel Öğrenci & PC Listesi Yükleme, Kurumsal Denetim Raporları & Rol Modu**
+  - **`service.py` & `app.py`:** Türkçe/İngilizce başlık eşlemeli CSV (`utf-8-sig`/`cp1254`, `,`/`;`) ve `.xlsx` (`openpyxl`) okuyucuları (`/api/exams/parse-roster`, `/api/exams/template-csv`, `/api/corporate/parse-roster`, `/api/corporate/template-csv`) ile adli vakalarla çapraz eşleşen Kurumsal PC Denetim Raporu (`/api/corporate/audit-export?format=csv|html`) eklendi.
+  - **`index.html` & `app.js`:** Üst çubuğa **Rol Seçici** (`Yönetici`, `Sınav Gözetmeni`, `Adli Bilişim Uzmanı`), Sınav ve Kurumsal PC sekmelerine CSV/Excel toplu liste yükleme + şablon indirme, Kurumsal PC sekmesine 4'lü KPI bandı + arama + CSV/HTML Yönetici Denetim Raporu indirme butonları eklendi.
+  - Verified **`47 / 47` tests passing (`pytest -v`)** including `tests/test_roster_and_audit_export.py`.
 
 ## 5. Pending Next Milestones
 
