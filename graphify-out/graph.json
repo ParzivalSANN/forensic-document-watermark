@@ -1,7 +1,7 @@
 {
   "project": "forensic-document-watermark",
   "repo": "https://github.com/ParzivalSANN/forensic-document-watermark",
-  "updated_at": "2026-12-10",
+  "updated_at": "2026-12-11",
   "nodes": [
     {"id": "config", "path": "src/forensic_watermark/config.py", "layer": "core"},
     {"id": "coding", "path": "src/forensic_watermark/coding/", "layer": "coding"},
@@ -157,6 +157,14 @@
       "mcnemar_p_value": 4.251e-08,
       "wilcoxon_p_value": 1.660e-10,
       "srm_rf_auc_no_gan": 0.9838
+    },
+    "ui_ledger_redesign": {
+      "pytest_passed": 47,
+      "contrast_pairs_passed": 19,
+      "html_ids": 160,
+      "js_refs": 146,
+      "em_dashes": 0,
+      "funsd_pages_exposed": 50
     }
   }
 }

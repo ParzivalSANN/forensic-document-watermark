@@ -1,54 +1,127 @@
-# DESIGN.md — Belge Sızıntı Takip Sistemi
+# DESIGN.md: Belge Sızıntı Takip Sistemi
 
-**Design Read:** Reading this as: Adli Belge Filigran & Sızıntı İzleme Çalışma Masası for kurum yöneticileri, sınav gözetmenleri ve adli bilişim uzmanları, in an Editorial Archival Forensic Desk style (Light archival dossier paper default with a Darkroom Inspection toggle), dial `ENERGY 2 / RHYTHM 2 / MOTION 2`.
+**Design Read:** Reading this as: Adli Belge Filigran & Sızıntı İzleme Çalışma Masası for kurum yöneticileri, sınav gözetmenleri ve adli bilişim uzmanları, in an Editorial Archival Desk + Crisp Ledger Precision style, dial `ENERGY 2 / RHYTHM 2 / MOTION 2`.
 
 Dial: `ENERGY 2 / RHYTHM 2 / MOTION 2`
 
-## Brand Identity & Visual Motif
+---
 
-- **Archetype:** Physical archival forensic inspection desk & printmaker registration table.
-- **Identity Motif:** Corner crop-registration marks (`┌ ┐ └ ┘` hairline framing brackets in 1px muted ink) around document canvases, paired with solid vermilion stamp seals for forensic actions and findings.
+## 1. Visual Theme & Atmosphere
 
-## Palette (`R-29` — 2 cores + 1 deliberate accent)
+- **Archetype:** Physical archival forensic inspection desk paired with crisp financial-grade audit ledgers.
+- **Atmosphere:** Calm, trustworthy, and non-theatrical. Warm archival paper prevents sterile flatness while elevated pure-white cards and ledger tables provide effortless scanning for both non-technical exam proctors and forensic examiners.
+- **Identity Motif:**
+  - Corner crop-registration hairline brackets (`┌ ┐ └ ┘`) framing every document stage (`.reg-frame`).
+  - Solid vermilion stamp seal (`#A61C14`) reserved for primary forensic triggers, active navigation indicators, and seal badges.
 
-All foreground/background pairs were verified mathematically with `antislop-human/contrast-check.py` to meet WCAG 2.2 AA (`>= 4.5:1` text, `>= 3.0:1` UI borders):
+---
 
-### Light Theme (Default — Archival Dossier Paper)
-- `--bg`: `#F4F1EA` (warm archival paper canvas)
-- `--surface`: `#FDFCF9` (crisp dossier card surface)
-- `--surface-subtle`: `#EAE4D7` (secondary recessed band / table head)
-- `--text`: `#141923` (`15.60:1` on canvas, `17.16:1` on surface)
-- `--text-muted`: `#4A5260` (`6.98:1` on canvas, `7.67:1` on surface)
-- `--border`: `#8E8677` (`3.51:1` non-text boundary contrast) / hairline `#C9C1B2`
-- `--accent`: `#A61C14` (Forensic Vermilion Seal — `7.32:1` link on surface, `#FFFFFF` CTA `7.51:1`)
-- `--ok`: `#0D5E42` (`7.59:1` on surface, `6.87:1` on `#E6F4EE`)
-- `--warn`: `#8F4A00` (`6.14:1` on `#FFF4E5`)
-- `--danger`: `#991B1B` (`7.28:1` on `#FDECEC`)
+## 2. Color Palette & Semantic Roles
+
+All text and UI pairs are verified via `antislop-human/scripts/contrast-check.py` (`>= 4.5:1` text, `>= 3.0:1` UI borders/controls).
+
+### Light Theme (Default: Archival Dossier Paper + Crisp Ledger)
+| Token | Hex | Role | Contrast Reference |
+|---|---|---|---|
+| `--bg` | `#F5F2EB` | Main archival paper workspace canvas | Base canvas |
+| `--surface` | `#FFFFFF` | Pure crisp card and table row surface | Card & table base |
+| `--surface-subtle` | `#EDE8DC` | Recessed table head, toolbars, metric boxes | Secondary surface |
+| `--surface-hover` | `#F7F4EC` | Subtle table row hover & interactive highlight | Row hover |
+| `--border` | `#D8D1C3` | Subtle 1px hairline card and table gridlines | Structural hairline |
+| `--border-control` | `#8E8677` | Interactive input, button, and active chip borders | `>= 3.4:1` boundary |
+| `--text` | `#141923` | Primary ink (headings, names, values) | `>= 15.5:1` |
+| `--text-secondary` | `#2C3442` | Secondary labels and table column headers | `>= 11.4:1` |
+| `--text-muted` | `#4A5260` | Subtitles, hints, helper captions | `>= 7.1:1` |
+| `--accent` | `#A61C14` | Primary Forensic Vermilion Seal CTA | `#FFF` text `7.51:1` |
+| `--accent-hover` | `#85150F` | Primary CTA hover press state | Deep vermilion |
+| `--accent-ink` | `#A61C14` | Active tabs, links, text highlights | `7.78:1` on `#FFF` |
+| `--accent-soft` | `#FCECEB` | Active chip / selected scenario soft fill | Warm rose wash |
+| `--ok` / `--ok-bg` | `#0D5E42` / `#E6F4EE` | Verified match, clean recovery, active meter | `>= 6.8:1` |
+| `--warn` / `--warn-bg` | `#8F4A00` / `#FFF4E5` | Pending status, partial/annotated verification | `>= 6.1:1` |
+| `--danger` / `--danger-bg` | `#991B1B` / `#FDECEC` | No watermark detected, tampering, destructive action | `>= 7.2:1` |
 
 ### Dark Theme (Darkroom Inspection Table)
-- `--bg`: `#121418`
-- `--surface`: `#1B1E24`
-- `--surface-subtle`: `#242933`
-- `--text`: `#F2EFE9` (`16.07:1` on canvas, `14.55:1` on surface)
-- `--text-muted`: `#A9B1BE` (`8.53:1` on canvas, `7.73:1` on surface)
-- `--border`: `#6E7787` (`3.70:1` non-text contrast) / hairline `#3A4150`
-- `--accent`: `#F06458` (text accent `5.30:1`) / `#B8231B` (filled CTA button `#FFFFFF` `6.37:1`)
-- `--ok`: `#34D399` (`8.68:1`)
-- `--warn`: `#FBBF24` (`10.00:1`)
-- `--danger`: `#FB7185` (`6.20:1`)
+| Token | Hex | Role |
+|---|---|---|
+| `--bg` | `#111418` | Darkroom ambient canvas |
+| `--surface` | `#1A1E25` | Inspection card & table row surface |
+| `--surface-subtle` | `#232833` | Recessed `thead`, toolbars, nested drawers |
+| `--surface-hover` | `#262C38` | Table row hover fill |
+| `--border` | `#2E3544` | Hairline divider & gridline |
+| `--border-control` | `#6E7787` | Control & button boundary |
+| `--text` | `#F2EFE9` | Warm off-white primary ink |
+| `--text-secondary` | `#D7DCE5` | Secondary ink |
+| `--text-muted` | `#A9B1BE` | Muted metadata & subtitles |
+| `--accent` / `--accent-ink` | `#B8231B` / `#F06458` | CTA button fill / high-contrast darkroom ink |
+| `--ok` / `--warn` / `--danger` | `#34D399` / `#FBBF24` / `#FB7185` | High-legibility darkroom status inks |
 
-## Typography (`R-06`)
+---
 
-- **Headings / Forensic Verdicts:** `Newsreader` (authoritative editorial serif referencing printed legal dossiers and exam booklets)
-- **UI Body & Controls:** `IBM Plex Sans` (high legibility for Turkish diacritics `ğ, ş, ı, İ, ö, ü, ç`)
-- **Tabular Evidence Identifiers:** `IBM Plex Mono` (`font-variant-numeric: tabular-nums`) used strictly for session IDs, SHA-256 hashes, IP addresses, and numeric tables.
+## 3. Typography Rules
 
-## Decisions With Written Reasons (`R-31`)
+- **Numeric Discipline:** Apply `font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;` across all KPI values, table numbers (`.num`), dates, and metric cells so columns align cleanly down to every digit.
 
-- **Why this color?** Archival warm paper (`#F4F1EA`) paired with darkroom mode avoids generic AI dark-neon templates while matching physical paper documents; the single vermilion accent (`#A61C14`) echoes physical forensic ink stamps and directs focus strictly to primary CTAs and verdict seals.
-- **Why this layout?** Asymmetric 2-column and 3-column studio workspaces prioritize the interactive document/canvas inspection surface over narrow forms, collapsing smoothly across desktop (`> 1080px`), tablet (`640–1080px`), and phone (`< 640px`).
-- **Why this typography?** Pairing editorial serif (`Newsreader`) for verdicts with `IBM Plex Sans` and `IBM Plex Mono` (`tabular-nums`) separates human decisions from machine hashes without using display monospace clichés.
-- **Why this spacing?** Tight `12–16px` control density inside panels paired with `24px` structural canvas margins prevents crammed cards while fitting full evidence canvases above the fold.
-- **Why use cards?** Solid `1px` bordered paper cards distinguish document previews, interactive corner selection, and custody tables on the archival desk without diffuse drop shadows (`R-12`).
-- **Why use icons / registration marks?** Navigation tabs use stroke icons sized to match text weight, and document stages carry corner crop-marks reflecting physical print & camera alignment rather than decorative blobs (`R-04`, `R-22`).
-- **Why motion (`MOTION 2`)?** Laser sweep runs exclusively while decoding is active (`R-19`), paired with the animated confidence arc gauge upon verdict reveal, all gated behind `prefers-reduced-motion: no-preference`.
+| Role / Scale | Font Family | Size | Weight | Line Height | Letter Spacing | Usage Notes |
+|---|---|---|---|---|---|---|
+| **Brand Title (H1)** | `Newsreader` | `clamp(1.2rem, 1.8vw, 1.45rem)` | `700` | `1.2` | `-0.015em` | Header authority anchor |
+| **Card & Ledger Heading (H2)** | `Newsreader` | `clamp(1.08rem, 1.3vw, 1.28rem)` | `700` | `1.25` | `-0.01em` | Section & table titles |
+| **Verdict Headline (H3)** | `Newsreader` | `17px` | `700` | `1.25` | `-0.01em` | Match / mismatch verdicts |
+| **KPI Hero Value** | `IBM Plex Sans` | `22px` | `700` | `1.15` | `-0.02em` | Short top-line metric + `tnum` |
+| **Body & Controls** | `IBM Plex Sans` | `14px` (`13.5px` inputs) | `400 / 600` | `1.55` | `normal` | Native Turkish diacritics (`ğ, ş, ı, İ, ö, ü, ç`) |
+| **Table Column Head (`th`)** | `IBM Plex Sans` | `12px` | `600` | `1.3` | `0.015em` | Calm readable labels, clickable sort indicator |
+| **Primary Table Cell** | `IBM Plex Sans` | `13.5px` | `600` | `1.4` | `normal` | Person, attack scenario, or document name |
+| **Secondary Table Cell** | `IBM Plex Sans` | `12px` | `400` | `1.4` | `normal` | Department, subtitle, metadata line |
+| **Hashes & Identifiers** | `IBM Plex Mono` | `12px` | `400 / 600` | `1.4` | `normal` | Session `#ID`, IP, SHA-256, numerical columns |
+
+---
+
+## 4. Data Table & Ledger Grammar
+
+1. **Full-Width Ledger Stacking:** Wide operational and academic tables (Custody History, Access Logs, 50-Page FUNSD Benchmark, Adversarial Comparison, 7-Model Meta-Verifier, Steganalysis) NEVER squeeze side-by-side into 50% columns. Each owns a full-width `.card` container stacked cleanly with `20px` vertical rhythm.
+2. **Integrated Toolbar (`.table-toolbar`):** Lives inside the card directly above `.table-wrap`: search input on the left, single-click filter pills (`.filter-pills`) + live count badge (`.count-pill`) on the right.
+3. **Sticky Recessed Header:** `thead th` sits on `--surface-subtle` with a `1px solid var(--border)` rule and `12px 14px` cell breathing room.
+4. **Interactive Sorting:** Clickable `th.sortable` buttons expose `aria-sort="none|ascending|descending"` and directional visual arrows only inside active sort headers.
+5. **Dual-Line Semantic Cells:** Pair `.cell-primary` (bold name or file) above `.cell-sub` (department, course room, timestamp) instead of splitting minor metadata into excessive narrow columns.
+6. **Inline Data Meters (`.cell-meter`):** Quantitative percentages, F1 scores, and AUC metrics display a sleek horizontal progress bar (`4px` height) beside tabular numerals so visual comparison requires zero mental math.
+7. **Status Chips with Leading Dot (`.status-chip`):** Compact tinted badges with a `6px` semantic dot differentiate states at a glance without noisy neon fills.
+8. **Human-Readable Formatting:** Render ISO timestamps as clean Turkish timestamps (`11 Ara 2026, 14:15`) and engine keys as Turkish labels (`Yapay Zeka (ONNX)`, `Klasik (DWT-DCT)`).
+
+---
+
+## 5. Component Stylings
+
+- **Ledger Cards (`.card`):** `1px solid var(--border)`, `10px` radius, `20px` padding, subtle border shadow only on primary decision cards (`.card-elevated`).
+- **Roster Mini-Cards (`.roster-card`):** Student and Corporate PC input lists render numbered 2-row cards with a `2x2` labeled grid (Name/No + Room/Group or Dept/PC/IP) and a working **Sil** button per row, eliminating squished 90px text boxes.
+- **Buttons:** Rounded `6px` (`--radius-md`), minimum `40px` height (`44px` on mobile), crisp tactile hover (`1px` surface tint) and active press (`1px` Y-shift).
+- **Collapsible Technical Drawers (`.tech-drawer`):** Isolate deep forensic fields (`log10(LR)`, `PFA`, BCH error counts, engine overrides) behind clear disclosure drawers so non-technical users see clean decisions first.
+
+---
+
+## 6. Layout & Spacing System
+
+- Max workspace width: `1520px` centered with `24px` horizontal padding.
+- Interactive studio grids (Tabs 1, 2, 4, 6, 7) pair a focused control rail (`420px–450px` left, `330px` + `410px` on 3-col analyzer) with an expansive document preview or wide tracking ledger (`minmax(0, 1fr)`).
+- Analytics and History tabs (Tabs 3 and 5) lead with a 4-column KPI strip followed by stacked full-width ledger cards (`20px` gap).
+
+---
+
+## 7. Depth, Elevation & Borders
+
+- Rely primarily on `1px` tonal borders and subtle surface contrast (`#FFFFFF` card over `#F5F2EB` paper) rather than heavy drop shadows.
+- Glassmorphism is restricted exclusively to `#scanOverlay` while forensic decoding is actively executing.
+
+---
+
+## 8. Responsive Breakpoints
+
+- **Desktop (`> 1120px`):** Full 2-col and 3-col studio layouts + 4-up KPI cards.
+- **Tablet / Compact Laptop (`740px – 1120px`):** 2-column reflow for analyzer & 2-up KPI strip; roster grids remain crisp 2x2.
+- **Mobile (`<= 740px`):** Single-column flow, `44px` minimum tap targets on all buttons, pills, tabs, and inputs; tables scroll cleanly inside bounded `.table-wrap` without overflowing `body`.
+
+---
+
+## 9. Do's, Don'ts & Written Reasons (`R-31`)
+
+- **Do:** Keep every control connected to real endpoints/state; pair numerical KPIs with 1-line `.metric-sub` context; test every theme color pair mathematically.
+- **Don't:** Never use em dashes (`—`), unverified mock metrics, decorative arrows (`→`), purple gradients, or narrow 4-column form rows.
+- **Why this combination?** Archival paper + vermilion stamps ground the forensic legal domain (`Proje Önerisi` chain of custody), while Stripe-grade full-width ledgers make large student/PC rosters and 7-model thesis benchmarks genuinely effortless to inspect and compare.

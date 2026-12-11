@@ -270,6 +270,7 @@ def create_app(
             "meta_verifier": Path("runs/academic_onnx/meta_benchmark_results.json"),
             "leakage_ood_audit": Path("runs/leakage_ood_audit/audit_results.json"),
             "adversarial_suite": Path("runs/adversarial_eval/adversarial_results.json"),
+            "real_external_funsd": Path("runs/real_external_benchmark/funsd_benchmark_results.json"),
         }
         payload: dict[str, Any] = {}
         for key, path in sources.items():

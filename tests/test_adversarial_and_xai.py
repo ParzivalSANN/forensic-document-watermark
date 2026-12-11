@@ -128,6 +128,10 @@ def test_server_adversarial_h3_and_academic_routes(tmp_path: Path):
     for path in ["/", "/styles.css", "/app.js", "/api/health", "/api/academic/summary", "/api/h3/manifest"]:
         r = client.get(path)
         assert r.status_code == 200, f"{path} returned {r.status_code}"
+        if path == "/":
+            assert "\u2014" not in r.text, "UI HTML must not contain em-dash characters"
+        if path == "/api/academic/summary":
+            assert "real_external_funsd" in r.json()
 
     # Create session -> check residual_heatmap_b64 + XAI + ENFSI LR
     res_view = client.post(
