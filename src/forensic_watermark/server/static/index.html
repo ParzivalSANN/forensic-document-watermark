@@ -27,6 +27,9 @@
     </div>
 
     <div class="topbar-right">
+      <button id="btnToggleGuide" class="btn btn-sm" type="button" aria-expanded="false" aria-controls="quickGuidePanel">
+        Nasıl Kullanılır?
+      </button>
       <label for="roleSelect" class="hidden">Kullanıcı Rolü</label>
       <select id="roleSelect" class="role-select" aria-label="Kullanıcı Rolü">
         <option value="admin">Rol: Yönetici (Tüm Modüller)</option>
@@ -45,110 +48,203 @@
 
   <div class="nav-shell">
     <nav class="tabs" role="tablist" aria-label="Ana Modüller">
+      <span class="nav-group-label" data-nav-group="ops">İşlemler</span>
       <button class="tab-btn active" data-tab="viewer" type="button" role="tab" aria-selected="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15l2 2 4-4"/></svg>
-        <span>1. Belgeye İmza Ekle</span>
+        <span>Tek Belge İmzala</span>
       </button>
       <button class="tab-btn" data-tab="analyze" type="button" role="tab" aria-selected="false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <span>2. Sızdıranı Bul</span>
+        <span>Sızdıranı Bul</span>
       </button>
-      <button class="tab-btn" data-tab="custody" type="button" role="tab" aria-selected="false">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>
-        <span>3. Geçmiş ve Kayıtlar</span>
-      </button>
-      <span class="nav-sep" aria-hidden="true"></span>
-      <button class="tab-btn" data-tab="capture" type="button" role="tab" aria-selected="false">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-        <span>4. Telefon Testi Topla</span>
-      </button>
-      <button class="tab-btn" data-tab="academic" type="button" role="tab" aria-selected="false">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-        <span>5. Başarı ve Deneyler</span>
-      </button>
-      <span class="nav-sep" aria-hidden="true"></span>
       <button class="tab-btn" data-tab="exams" type="button" role="tab" aria-selected="false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-        <span>6. Sınav Modülü</span>
+        <span>Sınav Dağıtımı</span>
       </button>
       <button class="tab-btn" data-tab="corporate" type="button" role="tab" aria-selected="false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-        <span>7. Kurumsal PC Takip</span>
+        <span>Kurumsal PC Takip</span>
+      </button>
+
+      <span class="nav-sep" aria-hidden="true"></span>
+      <span class="nav-group-label" data-nav-group="records">Kayıtlar</span>
+      <button class="tab-btn" data-tab="custody" type="button" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>
+        <span>Geçmiş ve Raporlar</span>
+      </button>
+
+      <span class="nav-sep" aria-hidden="true"></span>
+      <span class="nav-group-label" data-nav-group="academic">Akademik</span>
+      <button class="tab-btn" data-tab="academic" type="button" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <span>Deney Sonuçları</span>
+      </button>
+      <button class="tab-btn" data-tab="capture" type="button" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+        <span>Telefon Çekim Aracı</span>
       </button>
     </nav>
   </div>
 
+  <!-- QUICK ORIENTATION DRAWER -->
+  <section id="quickGuidePanel" class="guide-shell hidden" aria-label="Hızlı Kullanım Rehberi">
+    <div class="guide-inner">
+      <div class="row-between mb-10">
+        <div>
+          <strong class="subhead-sm">Hangi ekran ne işe yarar? (Yapmak istediğiniz işlemi seçin)</strong>
+          <div class="hint-sm">Her modül sade adımlara bölünmüştür; kartlardan birine tıklayarak doğrudan ilgili ekrana geçebilirsiniz.</div>
+        </div>
+        <button id="btnCloseGuide" class="btn btn-sm" type="button">Kapat</button>
+      </div>
+      <div class="guide-grid">
+        <button type="button" class="guide-card" data-jump-tab="viewer">
+          <span class="guide-kicker">1. Hızlı Deneme</span>
+          <span class="guide-title">Tek Belge İmzala</span>
+          <span class="guide-desc">Tek bir sayfaya görünmez imza gömüp kötü fotoğraf veya karalama uygulayarak test edin.</span>
+        </button>
+        <button type="button" class="guide-card" data-jump-tab="analyze">
+          <span class="guide-kicker">2. Sızıntı Tespiti</span>
+          <span class="guide-title">Sızdıranı Bul</span>
+          <span class="guide-desc">Elinizdeki şüpheli fotoğrafı veya ekran görüntüsünü tarayıp belge sahibini çıkarın.</span>
+        </button>
+        <button type="button" class="guide-card" data-jump-tab="exams">
+          <span class="guide-kicker">3. Okul ve Fakülte</span>
+          <span class="guide-title">Sınav Dağıtımı (100+ Öğrenci)</span>
+          <span class="guide-desc">Excel/CSV yükleyip her öğrenciye özel imzalı PDF kitapçık üretin ve sızıntı testi yapın.</span>
+        </button>
+        <button type="button" class="guide-card" data-jump-tab="corporate">
+          <span class="guide-kicker">4. Şirket / Kurum</span>
+          <span class="guide-title">Kurumsal PC Takip</span>
+          <span class="guide-desc">Gizli dosyayı her bilgisayara ayrı takip koduyla dağıtın; indirenleri ve sızdıranı görün.</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
   <main id="mainWorkspace" class="workspace">
-    <!-- TAB 1: VIEWER & EMBEDDING -->
+    <!-- TAB 1: VIEWER & EMBEDDING (3-STEP STEPPER) -->
     <section id="tab-viewer" class="tab-panel active">
+      <div class="page-banner">
+        <div>
+          <span class="banner-kicker">Tekil Belge Laboratuvarı</span>
+          <h2>Tek Belgeye İmza Ekle ve Dayanıklılığı Test Et</h2>
+        </div>
+        <p class="banner-desc">
+          Tek bir belgeye görünmez dijital imza ekleyin, ardından üzerine karalama veya kötü fotoğraf çekimi uygulayıp sistemin onu bulup bulmadığını anında test edin.
+        </p>
+      </div>
+
       <div class="grid-viewer">
         <div class="card card-elevated">
           <div class="card-head">
-            <h2>Adım 1: Belgeye Görünmez İmza Ekle</h2>
+            <h2>Adım Adım İmzalama</h2>
             <span id="viewEngineBadge" class="badge seal">Hazır</span>
           </div>
-          <p class="card-desc">
-            Belgeyi açan her kullanıcı için benzersiz bir takip numarası üretilir ve insan gözünün göremediği şekilde sayfaya yerleştirilir.
-          </p>
 
-          <div class="field">
-            <label for="viewUserId">Belgeyi Görüntüleyen Kişi</label>
-            <input id="viewUserId" type="text" value="ahmet.yilmaz@kurum.local" placeholder="Ad, e-posta veya sicil no..." />
-          </div>
-
-          <div class="field">
-            <label for="demoDocSelect">Hazır Örnek Belge Seç</label>
-            <select id="demoDocSelect"></select>
-          </div>
-
-          <div class="field">
-            <label for="viewCustomFile">Veya Kendi Dosyanızı Yükleyin (PNG, JPG, PDF, TXT)</label>
-            <div class="dropzone" id="viewerDropzone">
-              <input id="viewCustomFile" type="file" accept=".png,.jpg,.jpeg,.webp,.txt,.md,.pdf" />
-              <div class="dropzone-title" id="viewerDropLabel">Dosya seçmek için tıklayın veya sürükleyin</div>
-              <div class="dropzone-sub">Seçilmezse yukarıdaki örnek belge kullanılır</div>
-            </div>
-          </div>
-
-          <button id="btnCreateSession" class="btn btn-primary full-btn" type="button">
-            Görünmez İmza Ekle ve Belgeyi Aç
-          </button>
-
-          <div id="embedMetricsBox" class="metrics-grid hidden">
-            <div class="metric-box">
-              <span class="metric-label">Gizli Takip Kodu</span>
-              <span id="mSessionId" class="metric-value mono">#0</span>
-            </div>
-            <div class="metric-box">
-              <span class="metric-label">Görünmezlik Kalitesi</span>
-              <span id="mPsnr" class="metric-value">0 dB</span>
-            </div>
-            <div class="metric-box">
-              <span class="metric-label">İşlem Süresi</span>
-              <span id="mElapsed" class="metric-value">0 ms</span>
-            </div>
-            <div class="metric-box">
-              <span class="metric-label">Görüntü Benzerliği</span>
-              <span id="mSsim" class="metric-value">0%</span>
-            </div>
-          </div>
-
-          <div class="btn-group">
-            <button id="btnSendToAnalyzer" class="btn btn-secondary-solid flex-1" type="button" disabled>
-              Temiz Belgeyi Test Et (2. Sekme)
+          <div class="stepper" data-stepper="viewer" role="tablist" aria-label="Tek belge adımları">
+            <button type="button" class="stepper-item active" data-step="1" aria-current="step">
+              <span class="stepper-num">1</span>
+              <span class="stepper-title">Belge Seç</span>
             </button>
-            <button id="btnDownloadWatermarked" class="btn" type="button" disabled>
-              PNG İndir
+            <button type="button" class="stepper-item" data-step="2">
+              <span class="stepper-num">2</span>
+              <span class="stepper-title">İmza Hazır</span>
+            </button>
+            <button type="button" class="stepper-item" data-step="3">
+              <span class="stepper-num">3</span>
+              <span class="stepper-title">Bozma Testi</span>
             </button>
           </div>
 
-          <div class="section-divider">
-            <div class="row-between mb-6">
-              <strong class="subhead-sm">Dayanıklılık Testi Simülatörü</strong>
-              <span class="hint-sm">Tek tıkla senaryo seç</span>
+          <!-- Viewer Step 1 -->
+          <div id="viewerStep1" class="step-pane active" data-step-pane="1">
+            <p class="card-desc">
+              Belgeyi açan her kullanıcı için benzersiz takip numarası üretilir ve insan gözünün göremediği şekilde sayfaya yerleştirilir.
+            </p>
+            <div class="field">
+              <label for="viewUserId">Belgeyi Görüntüleyen Kişi</label>
+              <input id="viewUserId" type="text" value="ahmet.yilmaz@kurum.local" placeholder="Ad, e-posta veya sicil no..." />
             </div>
-            <p class="card-desc mb-10">
-              Sızdıran kişi belgeyi bozsa veya fotoğrafını kötü çekse bile sistem onu bulabiliyor mu test edin:
+
+            <div class="field">
+              <label for="demoDocSelect">Hazır Örnek Belge Seç</label>
+              <select id="demoDocSelect"></select>
+            </div>
+
+            <div class="field">
+              <label for="viewCustomFile">Veya Kendi Dosyanızı Yükleyin (PNG, JPG, PDF, TXT)</label>
+              <div class="dropzone" id="viewerDropzone">
+                <input id="viewCustomFile" type="file" accept=".png,.jpg,.jpeg,.webp,.txt,.md,.pdf" />
+                <div class="dropzone-title" id="viewerDropLabel">Dosya seçmek için tıklayın veya sürükleyin</div>
+                <div class="dropzone-sub">Seçilmezse yukarıdaki örnek belge kullanılır</div>
+              </div>
+            </div>
+
+            <details class="tech-drawer mb-12">
+              <summary>
+                <span>Gelişmiş Ayar: İmza Motoru Seçimi</span>
+                <span class="drawer-state">Aç / Kapat</span>
+              </summary>
+              <div class="tech-drawer-body">
+                <div class="field mb-0">
+                  <label for="viewEngineSelect">Çıkarım Motoru</label>
+                  <select id="viewEngineSelect">
+                    <option value="auto">Otomatik (Eğitilmiş Yapay Zeka, Önerilen)</option>
+                    <option value="onnx">ONNX Sinir Ağı Modeli</option>
+                    <option value="dwt_dct">DWT-DCT Klasik Yöntem (Kıyaslama İçin)</option>
+                  </select>
+                </div>
+              </div>
+            </details>
+
+            <button id="btnCreateSession" class="btn btn-primary full-btn" type="button">
+              Görünmez İmza Ekle ve Belgeyi Aç
+            </button>
+          </div>
+
+          <!-- Viewer Step 2 -->
+          <div id="viewerStep2" class="step-pane" data-step-pane="2">
+            <p class="card-desc">
+              Görünmez imza belgenin içine yerleştirildi. Sağ taraftaki önizlemeden "Gizli İmzayı Göster (×20)" düğmesiyle izi inceleyebilirsiniz.
+            </p>
+            <div id="embedMetricsBox" class="metrics-grid hidden">
+              <div class="metric-box">
+                <span class="metric-label">Gizli Takip Kodu</span>
+                <span id="mSessionId" class="metric-value mono">#0</span>
+              </div>
+              <div class="metric-box">
+                <span class="metric-label">Görünmezlik Kalitesi</span>
+                <span id="mPsnr" class="metric-value">0 dB</span>
+              </div>
+              <div class="metric-box">
+                <span class="metric-label">İşlem Süresi</span>
+                <span id="mElapsed" class="metric-value">0 ms</span>
+              </div>
+              <div class="metric-box">
+                <span class="metric-label">Görüntü Benzerliği</span>
+                <span id="mSsim" class="metric-value">0%</span>
+              </div>
+            </div>
+
+            <div class="btn-group">
+              <button id="btnSendToAnalyzer" class="btn btn-secondary-solid flex-1" type="button" disabled>
+                Temiz Belgeyi Tara (Sızdıranı Bul)
+              </button>
+              <button id="btnDownloadWatermarked" class="btn" type="button" disabled>
+                PNG İndir
+              </button>
+            </div>
+
+            <div class="wizard-footer">
+              <button type="button" class="btn btn-sm" data-goto-stepper="viewer" data-goto-step="1">Geri: Belge Değiştir</button>
+              <button id="btnViewerGoStep3" type="button" class="btn btn-primary btn-sm" disabled>İleri: Bozma Testine Geç</button>
+            </div>
+          </div>
+
+          <!-- Viewer Step 3 -->
+          <div id="viewerStep3" class="step-pane" data-step-pane="3">
+            <p class="card-desc">
+              Sızdıran kişi belgeyi bozsa veya fotoğrafını kötü çekse bile sistem onu bulabiliyor mu? Tek tıkla bir senaryo seçip taramaya gönderin:
             </p>
             <input id="attackTypeSelect" type="hidden" value="bad_photo_180" />
             <div class="scenario-grid" id="scenarioCards">
@@ -191,24 +287,10 @@
               </button>
               <button id="btnSimulateExamAndSend" class="btn hidden" type="button" disabled>Sınav İşareti</button>
             </div>
-          </div>
-
-          <details class="tech-drawer">
-            <summary>
-              <span>Gelişmiş Ayar: Yapay Zeka Motoru Seçimi</span>
-              <span class="drawer-state">Aç / Kapat</span>
-            </summary>
-            <div class="tech-drawer-body">
-              <div class="field mb-0">
-                <label for="viewEngineSelect">Çıkarım Motoru</label>
-                <select id="viewEngineSelect">
-                  <option value="auto">Otomatik (Eğitilmiş Yapay Zeka, Önerilen)</option>
-                  <option value="onnx">ONNX Sinir Ağı Modeli</option>
-                  <option value="dwt_dct">DWT-DCT Klasik Yöntem (Kıyaslama İçin)</option>
-                </select>
-              </div>
+            <div class="wizard-footer">
+              <button type="button" class="btn btn-sm" data-goto-stepper="viewer" data-goto-step="2">Geri: İmza Bilgisi</button>
             </div>
-          </details>
+          </div>
         </div>
 
         <div class="card">
@@ -221,7 +303,7 @@
           </div>
           <div id="viewerPreviewContainer" class="preview-stage reg-frame" oncontextmenu="return false;">
             <div id="viewerPlaceholder" class="placeholder-box">
-              Soldaki <strong>"Görünmez İmza Ekle ve Belgeyi Aç"</strong> düğmesine bastığınızda imzalı sayfa burada görüntülenir. Sağ üstten <strong>"Gizli İmzayı Göster (×20)"</strong> görünümüne geçerek imzanın metin kenarlarına nasıl gizlendiğini inceleyebilirsiniz.
+              Soldaki <strong>Adım 1</strong> üzerinden <strong>"Görünmez İmza Ekle ve Belgeyi Aç"</strong> düğmesine bastığınızda imzalı sayfa burada görüntülenir.
             </div>
             <img id="watermarkedPreviewImg" class="hidden" alt="İmzalı belge önizlemesi" />
           </div>
@@ -229,8 +311,33 @@
       </div>
     </section>
 
-    <!-- TAB 2: FORENSIC ANALYZER -->
+    <!-- TAB 2: FORENSIC ANALYZER (LIVE PROGRESS STEPPER) -->
     <section id="tab-analyze" class="tab-panel">
+      <div class="page-banner">
+        <div>
+          <span class="banner-kicker">Adli Çözümleme Masası</span>
+          <h2>Şüpheli Fotoğraftan Sızdıranı Tespit Et</h2>
+        </div>
+        <p class="banner-desc">
+          Sızdırıldığı düşünülen ekran görüntüsünü, WhatsApp fotoğrafını veya karalanmış sınav kağıdını yükleyin; sistem belgeyi kimin aldığını bulur.
+        </p>
+      </div>
+
+      <div id="analyzeStepper" class="stepper stepper-progress mb-14" aria-label="Analiz akışı">
+        <div id="anStep1" class="stepper-item active">
+          <span class="stepper-num">1</span>
+          <span class="stepper-title">Şüpheli Fotoğrafı Yükle</span>
+        </div>
+        <div id="anStep2" class="stepper-item">
+          <span class="stepper-num">2</span>
+          <span class="stepper-title">Köşeleri Doğrula ve Tara</span>
+        </div>
+        <div id="anStep3" class="stepper-item">
+          <span class="stepper-num">3</span>
+          <span class="stepper-title">Sızdıranı ve Raporu Gör</span>
+        </div>
+      </div>
+
       <div class="grid-analyze">
         <div class="card">
           <div class="card-head">
@@ -245,7 +352,7 @@
             <div class="dropzone" id="analyzeDropzone">
               <input id="suspectFileInput" type="file" accept="image/*" />
               <div class="dropzone-title" id="analyzeDropLabel">Fotoğraf seçin veya sürükleyin</div>
-              <div class="dropzone-sub">1. sekmeden aktarırsanız otomatik yüklenir</div>
+              <div class="dropzone-sub">Diğer sekmelerden test gönderirseniz otomatik yüklenir</div>
             </div>
           </div>
 
@@ -306,7 +413,7 @@
           </div>
           <div class="canvas-frame reg-frame">
             <div id="canvasPlaceholder" class="placeholder-box placeholder-dark">
-              İlk sekmeden <strong>"Seçili Bozulmayı Uygula ve Tara"</strong> ile görsel aktarın veya soldan fotoğraf yükleyin.
+              Soldan fotoğraf yükleyin veya <strong>Tek Belge İmzala</strong> / <strong>Sınav</strong> / <strong>Kurumsal</strong> sekmelerinden test gönderin.
             </div>
             <canvas id="cornerCanvas" class="hidden"></canvas>
             <div id="scanOverlay" class="scan-overlay" aria-live="polite">
@@ -424,8 +531,18 @@
       </div>
     </section>
 
-    <!-- TAB 3: CUSTODY & ACCESS LOGS -->
+    <!-- TAB 3: CUSTODY & ACCESS LOGS (SUB-TABBED + PAGINATED) -->
     <section id="tab-custody" class="tab-panel">
+      <div class="page-banner">
+        <div>
+          <span class="banner-kicker">Arşiv ve Denetim</span>
+          <h2>Geçmiş Adli Vakalar ve Oturum Kayıtları</h2>
+        </div>
+        <p class="banner-desc">
+          Bugüne kadar taranan tüm şüpheli belgeler (Delil Zinciri) ve imza basılan belge oturumları burada sayfalı olarak listelenir.
+        </p>
+      </div>
+
       <div class="metrics-grid-4">
         <div class="card kpi-card">
           <span class="metric-label">İncelenen Şüpheli Vaka</span>
@@ -449,12 +566,21 @@
         </div>
       </div>
 
-      <div class="stack-20">
+      <div class="subtabs" role="tablist" aria-label="Kayıt görünümleri">
+        <button type="button" class="subtab-btn active" data-subtab-group="custody" data-subtab="cases" aria-selected="true">
+          Adli İnceleme Geçmişi (Delil Zinciri)
+        </button>
+        <button type="button" class="subtab-btn" data-subtab-group="custody" data-subtab="access" aria-selected="false">
+          Belgeyi Açanlar (Erişim Günlüğü)
+        </button>
+      </div>
+
+      <div class="subtab-panel active" data-subtab-panel="custody:cases">
         <div class="card">
           <div class="card-head">
             <div>
               <h2>Adli İnceleme Geçmişi (Delil Zinciri)</h2>
-              <p class="card-sub-inline">Süpheli görsellerin tarama kararları, güven oranları ve yazdırılabilir vaka raporları.</p>
+              <p class="card-sub-inline">Şüpheli görsellerin tarama kararları, güven oranları ve yazdırılabilir vaka raporları.</p>
             </div>
             <div class="row-gap-8">
               <span id="custodyCountBadge" class="count-pill">0 kayıt</span>
@@ -490,8 +616,11 @@
               <tbody id="custodyTableBody"></tbody>
             </table>
           </div>
+          <div id="custodyPagination" class="pagination-bar"></div>
         </div>
+      </div>
 
+      <div class="subtab-panel" data-subtab-panel="custody:access">
         <div class="card">
           <div class="card-head">
             <div>
@@ -528,20 +657,49 @@
               <tbody id="accessLogsTableBody"></tbody>
             </table>
           </div>
+          <div id="accessPagination" class="pagination-bar"></div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 4: H3 FIELD CAPTURE -->
+    <!-- TAB 4: H3 FIELD CAPTURE (3-STEP STEPPER + PAGINATION) -->
     <section id="tab-capture" class="tab-panel">
-      <div class="grid-viewer">
-        <div class="stack-16">
+      <div class="page-banner">
+        <div>
+          <span class="banner-kicker">Akademik Saha Testi (H3)</span>
+          <h2>Gerçek Telefon Kamerası Veri Toplama Aracı</h2>
+        </div>
+        <p class="banner-desc">
+          Akademik test (H3 hedefi) için monitörde belge açıp telefonla fotoğraf çekerken eğitim ve test telefonlarını sızıntısız şekilde ayırır.
+        </p>
+      </div>
+
+      <div class="card mb-16">
+        <div class="stepper mb-0" data-stepper="capture" role="tablist" aria-label="Telefon çekim adımları">
+          <button type="button" class="stepper-item active" data-step="1" aria-current="step">
+            <span class="stepper-num">1</span>
+            <span class="stepper-title">Monitörde Hedef Aç</span>
+          </button>
+          <button type="button" class="stepper-item" data-step="2">
+            <span class="stepper-num">2</span>
+            <span class="stepper-title">Telefon Fotoğrafını Kaydet</span>
+          </button>
+          <button type="button" class="stepper-item" data-step="3">
+            <span class="stepper-num">3</span>
+            <span class="stepper-title">Toplanan Veri Seti</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Capture Step 1 -->
+      <div class="step-pane active" data-step-pane="capture:1">
+        <div class="grid-viewer">
           <div class="card">
             <div class="card-head">
               <h2>Adım 1: Ekranda Test Belgesi Aç</h2>
             </div>
             <p class="card-desc">
-              Gerçek telefon kamerası testi (H3 hedefi) için belgeyi monitörde açıp farklı uzaklık ve açılardan fotoğrafını çekin.
+              Belgeyi monitörde açıp farklı uzaklık ve açılardan telefon kameranızla fotoğrafını çekin.
             </p>
             <div class="field">
               <label for="captureDocSelect">Örnek Belge</label>
@@ -558,8 +716,30 @@
               <label>Otomatik Oluşacak Manifesto Satırı</label>
               <code id="captureManifestRow" class="code-line"></code>
             </div>
+            <div class="wizard-footer">
+              <span></span>
+              <button type="button" class="btn btn-sm btn-secondary-solid" data-goto-stepper="capture" data-goto-step="2">İleri: Fotoğraf Yükle</button>
+            </div>
           </div>
 
+          <div class="card">
+            <div class="card-head">
+              <h2>Monitör Çekim Önizlemesi</h2>
+              <span class="badge">Tam Sayfa Hedef</span>
+            </div>
+            <div class="preview-stage reg-frame stage-compact">
+              <div id="capturePlaceholder" class="placeholder-box">
+                Soldan <strong>"Monitör Çekim Sayfasını Oluştur"</strong> düğmesine bastığınızda köşeleri işaretli hedef sayfa burada tam boy açılır.
+              </div>
+              <img id="captureHelperImg" class="hidden" alt="Monitör hedef sayfası" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Capture Step 2 -->
+      <div class="step-pane" data-step-pane="capture:2">
+        <div class="grid-viewer">
           <div class="card">
             <div class="card-head">
               <h2>Adım 2: Telefon Fotoğrafını Kaydet</h2>
@@ -622,68 +802,81 @@
               Fotoğrafı Saha Veri Setine Ekle
             </button>
             <div id="h3SaveFeedback" class="hidden mt-10"></div>
-          </div>
-        </div>
 
-        <div class="stack-16">
+            <div class="wizard-footer">
+              <button type="button" class="btn btn-sm" data-goto-stepper="capture" data-goto-step="1">Geri</button>
+              <button type="button" class="btn btn-sm btn-primary" data-goto-stepper="capture" data-goto-step="3">İleri: Veri Setini Gör</button>
+            </div>
+          </div>
+
           <div class="card">
             <div class="card-head">
               <h2>Gerçek Fotoğraf Hedefi (H3 İlerlemesi)</h2>
               <span id="h3ProgressText" class="badge seal mono">0 / 300 çekim</span>
             </div>
             <div class="progress-track"><div id="h3ProgressBar" class="progress-fill"></div></div>
-            <div id="h3SplitSummary" class="card-desc mb-12">Henüz telefon fotoğrafı yüklenmedi.</div>
+            <div id="h3SplitSummary" class="card-desc mb-0">Henüz telefon fotoğrafı yüklenmedi.</div>
+          </div>
+        </div>
+      </div>
 
-            <div class="preview-stage reg-frame stage-compact">
-              <div id="capturePlaceholder" class="placeholder-box">
-                Soldan <strong>"Monitör Çekim Sayfasını Oluştur"</strong> düğmesine bastığınızda köşeleri işaretli hedef sayfa burada tam boy açılır.
-              </div>
-              <img id="captureHelperImg" class="hidden" alt="Monitör hedef sayfası" />
+      <!-- Capture Step 3 -->
+      <div class="step-pane" data-step-pane="capture:3">
+        <div class="card">
+          <div class="card-head">
+            <h2>Adım 3: Toplanan Telefon Fotoğrafları</h2>
+            <div class="row-gap-8">
+              <span id="h3CountBadge" class="count-pill">0 çekim</span>
+              <button id="btnRefreshH3" class="btn btn-sm" type="button">Güncelle</button>
             </div>
           </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h2>Son Eklenen Telefon Fotoğrafları</h2>
-              <div class="row-gap-8">
-                <span id="h3CountBadge" class="count-pill">0 çekim</span>
-                <button id="btnRefreshH3" class="btn btn-sm" type="button">Güncelle</button>
-              </div>
+          <div class="table-toolbar">
+            <span class="hint-sm">Sızıntısız değerlendirme için eğitim ve test cihazları ayrı tutulur.</span>
+            <div class="filter-pills" role="group" aria-label="Çekim grubu filtresi">
+              <button type="button" class="filter-pill active" data-h3-filter="all">Tümü</button>
+              <button type="button" class="filter-pill" data-h3-filter="train">Eğitim</button>
+              <button type="button" class="filter-pill" data-h3-filter="test">Bağımsız Test</button>
             </div>
-            <div class="table-toolbar">
-              <span class="hint-sm">Sızıntısız değerlendirme için eğitim ve test cihazları ayrı tutulur.</span>
-              <div class="filter-pills" role="group" aria-label="Çekim grubu filtresi">
-                <button type="button" class="filter-pill active" data-h3-filter="all">Tümü</button>
-                <button type="button" class="filter-pill" data-h3-filter="train">Eğitim</button>
-                <button type="button" class="filter-pill" data-h3-filter="test">Bağımsız Test</button>
-              </div>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">Dosya Adı</th>
-                    <th scope="col">Takip Kodu</th>
-                    <th scope="col">Telefon</th>
-                    <th scope="col" class="num">Mesafe / Açı</th>
-                    <th scope="col">Aktarım Kanalı</th>
-                    <th scope="col">Veri Grubu</th>
-                  </tr>
-                </thead>
-                <tbody id="h3RecentTableBody"></tbody>
-              </table>
-            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Dosya Adı</th>
+                  <th scope="col">Takip Kodu</th>
+                  <th scope="col">Telefon</th>
+                  <th scope="col" class="num">Mesafe / Açı</th>
+                  <th scope="col">Aktarım Kanalı</th>
+                  <th scope="col">Veri Grubu</th>
+                </tr>
+              </thead>
+              <tbody id="h3RecentTableBody"></tbody>
+            </table>
+          </div>
+          <div id="h3Pagination" class="pagination-bar"></div>
+          <div class="wizard-footer">
+            <button type="button" class="btn btn-sm" data-goto-stepper="capture" data-goto-step="2">Geri: Yeni Çekim Ekle</button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 5: ACADEMIC BENCHMARK -->
+    <!-- TAB 5: ACADEMIC BENCHMARK (4-SUBTAB ORGANIZED BENCHMARKS) -->
     <section id="tab-academic" class="tab-panel">
-      <div class="card mb-20">
+      <div class="page-banner">
+        <div>
+          <span class="banner-kicker">Akademik Değerlendirme</span>
+          <h2>Bilimsel Testler, Kıyaslamalar ve Gizlilik Denetimi</h2>
+        </div>
+        <p class="banner-desc">
+          Tez ve sunum için gerçek deney çıktıları: 50 görülmemiş form testi, 7 saldırı kıyaslaması, 7 makine öğrenmesi modeli ve gizlilik testi.
+        </p>
+      </div>
+
+      <div class="card mb-16">
         <div class="card-head">
           <div>
-            <h2>Sistemin Başarısı ve Akademik Kıyaslamalar</h2>
+            <h2>Özet Doğrulama Metrikleri</h2>
             <p class="card-sub-inline">Aşağıdaki tüm oranlar doğrudan laboratuvar ve dış veri seti deney çıktılarından okunmaktadır.</p>
           </div>
           <button id="btnRefreshAcademic" class="btn btn-primary btn-sm" type="button">Sonuçları Yenile</button>
@@ -712,12 +905,27 @@
         </div>
       </div>
 
-      <div class="stack-20">
-        <!-- 50-Page Real Public Benchmark (FUNSD) -->
+      <div class="subtabs" role="tablist" aria-label="Deney kategorileri">
+        <button type="button" class="subtab-btn active" data-subtab-group="academic" data-subtab="funsd" aria-selected="true">
+          1. 50 Sayfa FUNSD Dış Test
+        </button>
+        <button type="button" class="subtab-btn" data-subtab-group="academic" data-subtab="adversarial" aria-selected="false">
+          2. Saldırı Kıyaslaması (7 Senaryo)
+        </button>
+        <button type="button" class="subtab-btn" data-subtab-group="academic" data-subtab="meta" aria-selected="false">
+          3. 7-Model ML Kıyaslaması
+        </button>
+        <button type="button" class="subtab-btn" data-subtab-group="academic" data-subtab="steg" aria-selected="false">
+          4. Gizlilik (Steganaliz)
+        </button>
+      </div>
+
+      <!-- Academic Subtab 1: 50-Page Real FUNSD -->
+      <div class="subtab-panel active" data-subtab-panel="academic:funsd">
         <div class="card">
           <div class="card-head">
             <div>
-              <h2>1. Gerçek Dış Veri Seti Doğrulaması (50 Sayfa FUNSD)</h2>
+              <h2>Gerçek Dış Veri Seti Doğrulaması (50 Sayfa FUNSD)</h2>
               <p class="card-sub-inline">Eğitimde hiç görülmemiş 50 gerçek taranmış gürültülü form üzerinde sıfır-ayar (zero-shot) test sonuçları.</p>
             </div>
             <span id="acFunsdSummaryBadge" class="badge ok">Yükleniyor...</span>
@@ -738,12 +946,14 @@
           </div>
           <div id="acMultipageProofBox" class="callout-strip hidden"></div>
         </div>
+      </div>
 
-        <!-- Unified Adversarial Robustness Comparison -->
+      <!-- Academic Subtab 2: Adversarial Comparison -->
+      <div class="subtab-panel" data-subtab-panel="academic:adversarial">
         <div class="card">
           <div class="card-head">
             <div>
-              <h2>2. Aktif Saldırı Altında Dayanıklılık (Yapay Zeka vs. Klasik Yöntem)</h2>
+              <h2>Aktif Saldırı Altında Dayanıklılık (Yapay Zeka vs. Klasik Yöntem)</h2>
               <p class="card-sub-inline">Aynı belgeler üzerinde yapılan 7 farklı bozma ve filtreleme saldırısında kurtarma başarısı ve bilimsel sınırlar.</p>
             </div>
           </div>
@@ -764,12 +974,14 @@
             </table>
           </div>
         </div>
+      </div>
 
-        <!-- 7-Model Meta-Verifier Honest Benchmark -->
+      <!-- Academic Subtab 3: 7-Model Meta-Verifier -->
+      <div class="subtab-panel" data-subtab-panel="academic:meta">
         <div class="card">
           <div class="card-head">
             <div>
-              <h2>3. Müdahale Türü Sınıflandırması (7 Makine Öğrenmesi Modeli)</h2>
+              <h2>Müdahale Türü Sınıflandırması (7 Makine Öğrenmesi Modeli)</h2>
               <p class="card-sub-inline">Basit var/yok ikili testinde tüm modeller ~1.00'a doygunlaştığı için gerçek farkı gösteren 5-sınıflı müdahale ve ECC'siz Hard-OOD sonuçları verilir.</p>
             </div>
           </div>
@@ -788,12 +1000,14 @@
             </table>
           </div>
         </div>
+      </div>
 
-        <!-- Steganalysis Privacy Check -->
+      <!-- Academic Subtab 4: Steganalysis -->
+      <div class="subtab-panel" data-subtab-panel="academic:steg">
         <div class="card">
           <div class="card-head">
             <div>
-              <h2>4. Gizlilik ve Steganaliz Direnci (SRM Dedektör Denetimi)</h2>
+              <h2>Gizlilik ve Steganaliz Direnci (SRM Dedektör Denetimi)</h2>
               <p class="card-sub-inline">Üçüncü taraf steganografi dedektörlerinin filigranlı sayfayı temiz sayfadan ayırt edebilme başarısı (daha düşük ROC-AUC daha yüksek gizlilik demektir).</p>
             </div>
           </div>
@@ -815,63 +1029,180 @@
       </div>
     </section>
 
-    <!-- TAB 6: EXAM DISTRIBUTION MODULE -->
+    <!-- TAB 6: EXAM DISTRIBUTION MODULE (2 SUB-TABS + 3-STEP WIZARD + PAGINATED ROSTER FOR 100+ STUDENTS) -->
     <section id="tab-exams" class="tab-panel">
-      <div class="grid-viewer-wide">
+      <div class="page-banner">
+        <div>
+          <span class="banner-kicker">Okul ve Fakülte Modülü</span>
+          <h2>Öğrenci Bazlı Sınav Dağıtımı ve Kaçak Tespiti</h2>
+        </div>
+        <p class="banner-desc">
+          Sınava girecek her öğrenciye özel görünmez imzalı PDF kitapçık üretir. Kağıt sızdırılırsa fotoğrafından hangi öğrenciye ait olduğu saniyeler içinde bulunur.
+        </p>
+      </div>
+
+      <div class="subtabs" role="tablist" aria-label="Sınav modülü görünümleri">
+        <button type="button" class="subtab-btn active" data-subtab-group="exams" data-subtab="create" aria-selected="true">
+          Yeni Sınav Paketi Hazırla (3 Adım)
+        </button>
+        <button type="button" class="subtab-btn" data-subtab-group="exams" data-subtab="records" aria-selected="false">
+          Üretilen Kitapçıklar ve Canlı Test (<span id="examTabCount">0</span>)
+        </button>
+      </div>
+
+      <!-- Exams Subtab 1: 3-Step Creation Wizard -->
+      <div class="subtab-panel active" data-subtab-panel="exams:create">
         <div class="card">
           <div class="card-head">
-            <h2>Öğrenci Bazlı Sınav Kağıdı Hazırla</h2>
+            <div>
+              <h2>3 Adımda Öğrenci Bazlı Sınav Kitapçığı Üret</h2>
+              <p class="card-sub-inline">100+ öğrenciyi CSV/Excel ile içe aktarın veya aşağıdan tek tek ekleyip sayfalı listeden yönetin.</p>
+            </div>
             <span class="badge seal">Okul / Fakülte</span>
           </div>
-          <p class="card-desc">
-            Her öğrenciye özel görünmez dijital imzalı PDF kitapçık üretir. Sızdırılan veya karalanmış sınav fotoğrafı yüklendiğinde hangi öğrencinin kağıdı olduğu doğrudan tespit edilir.
-          </p>
 
-          <div class="field-row-2">
+          <div class="stepper" data-stepper="examWizard" role="tablist" aria-label="Sınav üretim adımları">
+            <button type="button" class="stepper-item active" data-step="1" aria-current="step">
+              <span class="stepper-num">1</span>
+              <span class="stepper-title">Sınav Bilgisi ve Şablon</span>
+            </button>
+            <button type="button" class="stepper-item" data-step="2">
+              <span class="stepper-num">2</span>
+              <span class="stepper-title">Öğrenci Listesi (Sayfalı)</span>
+            </button>
+            <button type="button" class="stepper-item" data-step="3">
+              <span class="stepper-num">3</span>
+              <span class="stepper-title">Özet ve PDF + ZIP Üret</span>
+            </button>
+          </div>
+
+          <!-- Exam Step 1 -->
+          <div class="step-pane active" data-step-pane="examWizard:1">
+            <div class="field-row-2">
+              <div class="field">
+                <label for="examTitleInput">Sınav Adı</label>
+                <input id="examTitleInput" type="text" value="Adli Bilişim Final Sınavı" />
+              </div>
+              <div class="field">
+                <label for="examCourseCode">Ders Kodu</label>
+                <input id="examCourseCode" type="text" value="BLM-402" />
+              </div>
+            </div>
+
             <div class="field">
-              <label for="examTitleInput">Sınav Adı</label>
-              <input id="examTitleInput" type="text" value="Adli Bilişim Final Sınavı" />
+              <label for="examFileInput">Özel Sınav Şablonu (Opsiyonel PNG/JPG/PDF)</label>
+              <input id="examFileInput" type="file" accept=".png,.jpg,.jpeg,.pdf,.txt" />
             </div>
-            <div class="field">
-              <label for="examCourseCode">Ders Kodu</label>
-              <input id="examCourseCode" type="text" value="BLM-402" />
+
+            <label class="check-row" for="examVisibleBannerChk">
+              <input id="examVisibleBannerChk" type="checkbox" />
+              <span>Sayfa üstüne görünür öğrenci numarası ve adı da bas</span>
+            </label>
+
+            <div class="wizard-footer">
+              <span></span>
+              <button id="btnExamNext1" type="button" class="btn btn-primary" data-goto-stepper="examWizard" data-goto-step="2">
+                İleri: Öğrenci Listesine Geç
+              </button>
+            </div>
+          </div>
+
+          <!-- Exam Step 2: Paginated Roster Table (NO endless scroll!) -->
+          <div class="step-pane" data-step-pane="examWizard:2">
+            <div class="table-toolbar">
+              <div class="row-gap-8">
+                <label class="btn btn-sm btn-secondary-solid" for="examRosterFile">
+                  <span>CSV / Excel İçe Aktar</span>
+                  <input id="examRosterFile" type="file" accept=".csv,.xlsx,.xlsm" class="hidden" />
+                </label>
+                <a href="/api/exams/template-csv" class="btn btn-sm" download="ogrenci_listesi_sablon.csv">Şablon CSV İndir</a>
+                <button id="btnClearExamDraft" class="btn btn-sm" type="button">Listeyi Temizle</button>
+              </div>
+              <span id="examDraftTotalBadge" class="count-pill">4 öğrenci listede</span>
+            </div>
+
+            <div class="quick-add-bar" aria-label="Hızlı öğrenci ekleme">
+              <div>
+                <label for="exAddNo" class="hidden">Öğrenci No</label>
+                <input id="exAddNo" type="text" placeholder="Öğrenci No (Örn. 220104099)" />
+              </div>
+              <div>
+                <label for="exAddName" class="hidden">Ad Soyad</label>
+                <input id="exAddName" type="text" placeholder="Ad Soyad" />
+              </div>
+              <div>
+                <label for="exAddRoom" class="hidden">Salon</label>
+                <input id="exAddRoom" type="text" value="Amfi B2" placeholder="Salon" />
+              </div>
+              <div>
+                <label for="exAddGrp" class="hidden">Kitapçık Grubu</label>
+                <select id="exAddGrp" aria-label="Kitapçık Grubu">
+                  <option value="A">Grup A</option>
+                  <option value="B">Grup B</option>
+                </select>
+              </div>
+              <button id="btnAddExamStudent" class="btn btn-sm btn-primary" type="button">+ Listeye Ekle</button>
+            </div>
+
+            <div class="table-toolbar">
+              <div class="toolbar-left">
+                <label for="examDraftSearch" class="hidden">Taslak öğrenci ara</label>
+                <input id="examDraftSearch" class="table-search" type="text" placeholder="Eklenen öğrencilerde numara, ad veya salon ara..." />
+              </div>
+              <span class="hint-sm">Sayfa başına 8 öğrenci gösterilir; üretimde listedeki tüm öğrenciler dahildir.</span>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col" class="num">#</th>
+                    <th scope="col">Öğrenci No</th>
+                    <th scope="col">Ad Soyad</th>
+                    <th scope="col">Salon</th>
+                    <th scope="col">Kitapçık Grubu</th>
+                    <th scope="col" class="col-actions">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="examStudentRows"></tbody>
+              </table>
+            </div>
+            <div id="examDraftPagination" class="pagination-bar"></div>
+
+            <div class="wizard-footer">
+              <button id="btnExamPrev2" type="button" class="btn" data-goto-stepper="examWizard" data-goto-step="1">Geri: Sınav Bilgisi</button>
+              <button id="btnExamNext2" type="button" class="btn btn-primary" data-goto-stepper="examWizard" data-goto-step="3">İleri: Özet ve Üret</button>
             </div>
           </div>
 
-          <div class="field">
-            <label for="examFileInput">Özel Sınav Şablonu (Opsiyonel PNG/JPG/PDF)</label>
-            <input id="examFileInput" type="file" accept=".png,.jpg,.jpeg,.pdf,.txt" />
-          </div>
+          <!-- Exam Step 3 -->
+          <div class="step-pane" data-step-pane="examWizard:3">
+            <div id="examWizardSummary" class="wizard-summary-grid mb-14"></div>
 
-          <label class="check-row" for="examVisibleBannerChk">
-            <input id="examVisibleBannerChk" type="checkbox" />
-            <span>Sayfa üstüne görünür öğrenci numarası ve adı da bas</span>
-          </label>
+            <button id="btnCreateExamBatch" class="btn btn-primary full-btn" type="button">
+              Öğrenci Bazlı Sınavları Üret (PDF + ZIP)
+            </button>
 
-          <div class="roster-header">
-            <strong class="subhead-sm">Öğrenci Listesi</strong>
-            <div class="row-gap-6">
-              <label class="btn btn-sm" for="examRosterFile">
-                <span>CSV / Excel Yükle</span>
-                <input id="examRosterFile" type="file" accept=".csv,.xlsx,.xlsm" class="hidden" />
-              </label>
-              <a href="/api/exams/template-csv" class="btn btn-sm" download="ogrenci_listesi_sablon.csv">Şablon CSV</a>
-              <button id="btnAddExamStudent" class="btn btn-sm" type="button">+ Öğrenci</button>
+            <div id="examBatchSummary" class="hidden mt-12">
+              <div class="btn-group">
+                <a id="btnDownloadExamZip" class="btn btn-secondary-solid flex-1" href="#">
+                  Tüm Öğrenci Kitapçıklarını İndir (.ZIP)
+                </a>
+                <button id="btnExamGoToRecords" type="button" class="btn">
+                  Üretilen Kitapçıkları Gör
+                </button>
+              </div>
             </div>
-          </div>
-          <div id="examStudentRows" class="roster-list"></div>
 
-          <button id="btnCreateExamBatch" class="btn btn-primary full-btn" type="button">
-            Öğrenci Bazlı Sınavları Üret (PDF + ZIP)
-          </button>
-
-          <div id="examBatchSummary" class="hidden mt-12">
-            <a id="btnDownloadExamZip" class="btn btn-secondary-solid full-btn" href="#">
-              Tüm Öğrenci Kitapçıklarını İndir (.ZIP)
-            </a>
+            <div class="wizard-footer">
+              <button id="btnExamPrev3" type="button" class="btn" data-goto-stepper="examWizard" data-goto-step="2">Geri: Öğrenci Listesi</button>
+            </div>
           </div>
         </div>
+      </div>
 
+      <!-- Exams Subtab 2: Generated Records & Live Leak Test -->
+      <div class="subtab-panel" data-subtab-panel="exams:records">
         <div class="card">
           <div class="card-head">
             <div>
@@ -910,66 +1241,180 @@
               <tbody id="examRecordsBody"></tbody>
             </table>
           </div>
+          <div id="examRecordsPagination" class="pagination-bar"></div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 7: CORPORATE FILE & PC TRACKING MODULE -->
+    <!-- TAB 7: CORPORATE PC TRACKING MODULE (2 SUB-TABS + 3-STEP WIZARD + PAGINATED ROSTER FOR 100+ PCs) -->
     <section id="tab-corporate" class="tab-panel">
-      <div class="grid-viewer-wide">
+      <div class="page-banner">
+        <div>
+          <span class="banner-kicker">Kurum / Şirket Güvenliği</span>
+          <h2>Kurumsal Dosya Dağıtımı ve PC Sızıntı İzleme</h2>
+        </div>
+        <p class="banner-desc">
+          Gizli bir şirket belgesini her personel ve bilgisayara (PC) ayrı görünmez imza ile dağıtır; kimin indirdiğini ve sızdırdığını anlık izler.
+        </p>
+      </div>
+
+      <div class="subtabs" role="tablist" aria-label="Kurumsal PC modülü görünümleri">
+        <button type="button" class="subtab-btn active" data-subtab-group="corporate" data-subtab="create" aria-selected="true">
+          Yeni PC Dağıtımı Hazırla (3 Adım)
+        </button>
+        <button type="button" class="subtab-btn" data-subtab-group="corporate" data-subtab="records" aria-selected="false">
+          Canlı PC İzleme Tablosu (<span id="corpTabCount">0</span>)
+        </button>
+      </div>
+
+      <!-- Corporate Subtab 1: 3-Step Creation Wizard -->
+      <div class="subtab-panel active" data-subtab-panel="corporate:create">
         <div class="card">
           <div class="card-head">
-            <h2>Kurumsal Dosya ve PC Dağıtımı</h2>
+            <div>
+              <h2>3 Adımda PC Bazlı Takip Edilebilir Belge Oluştur</h2>
+              <p class="card-sub-inline">100+ personel ve bilgisayarı Excel/CSV ile yükleyin; her bilgisayara ayrı takip linki ve görünmez imza tanımlayın.</p>
+            </div>
             <span class="badge seal">Kurum / Şirket</span>
           </div>
-          <p class="card-desc">
-            Gizli belgeyi kurum içindeki bilgisayarlara (PC) ayrı görünmez imzalarla dağıtır; hangi kopyanın hangi PC tarafından indirildiğini ve sızdırıldığını takip eder.
-          </p>
 
-          <div class="field">
-            <label for="corpDocTitle">Belge Başlığı</label>
-            <input id="corpDocTitle" type="text" value="2026 Stratejik Güvenlik ve İhale Dosyası" />
+          <div class="stepper" data-stepper="corpWizard" role="tablist" aria-label="Kurumsal dağıtım adımları">
+            <button type="button" class="stepper-item active" data-step="1" aria-current="step">
+              <span class="stepper-num">1</span>
+              <span class="stepper-title">Belge ve Gizlilik Sınıfı</span>
+            </button>
+            <button type="button" class="stepper-item" data-step="2">
+              <span class="stepper-num">2</span>
+              <span class="stepper-title">Personel ve PC Listesi</span>
+            </button>
+            <button type="button" class="stepper-item" data-step="3">
+              <span class="stepper-num">3</span>
+              <span class="stepper-title">Özet ve Dağıtımı Başlat</span>
+            </button>
           </div>
 
-          <div class="field-row-2">
+          <!-- Corporate Step 1 -->
+          <div class="step-pane active" data-step-pane="corpWizard:1">
             <div class="field">
-              <label for="corpDocSelect">Örnek Şablon Seç</label>
-              <select id="corpDocSelect"></select>
+              <label for="corpDocTitle">Belge Başlığı</label>
+              <input id="corpDocTitle" type="text" value="2026 Stratejik Güvenlik ve İhale Dosyası" />
             </div>
+
+            <div class="field-row-2">
+              <div class="field">
+                <label for="corpDocSelect">Örnek Şablon Seç</label>
+                <select id="corpDocSelect"></select>
+              </div>
+              <div class="field">
+                <label for="corpClassification">Gizlilik Sınıfı</label>
+                <select id="corpClassification">
+                  <option value="GİZLİ / HİZMETE ÖZEL">GİZLİ / HİZMETE ÖZEL</option>
+                  <option value="ÇOK GİZLİ / KURUM İÇİ">ÇOK GİZLİ / KURUM İÇİ</option>
+                  <option value="YÖNETİM KURULU ÖZEL">YÖNETİM KURULU ÖZEL</option>
+                </select>
+              </div>
+            </div>
+
             <div class="field">
-              <label for="corpClassification">Gizlilik Sınıfı</label>
-              <select id="corpClassification">
-                <option value="GİZLİ / HİZMETE ÖZEL">GİZLİ / HİZMETE ÖZEL</option>
-                <option value="ÇOK GİZLİ / KURUM İÇİ">ÇOK GİZLİ / KURUM İÇİ</option>
-                <option value="YÖNETİM KURULU ÖZEL">YÖNETİM KURULU ÖZEL</option>
-              </select>
+              <label for="corpFileInput">Veya Kurumsal Dosya Yükle (PNG/JPG/PDF/TXT)</label>
+              <input id="corpFileInput" type="file" accept=".png,.jpg,.jpeg,.pdf,.txt" />
+            </div>
+
+            <div class="wizard-footer">
+              <span></span>
+              <button id="btnCorpNext1" type="button" class="btn btn-primary" data-goto-stepper="corpWizard" data-goto-step="2">
+                İleri: Personel ve PC Listesine Geç
+              </button>
             </div>
           </div>
 
-          <div class="field">
-            <label for="corpFileInput">Veya Kurumsal Dosya Yükle (PNG/JPG/PDF/TXT)</label>
-            <input id="corpFileInput" type="file" accept=".png,.jpg,.jpeg,.pdf,.txt" />
-          </div>
+          <!-- Corporate Step 2: Paginated PC Table -->
+          <div class="step-pane" data-step-pane="corpWizard:2">
+            <div class="table-toolbar">
+              <div class="row-gap-8">
+                <label class="btn btn-sm btn-secondary-solid" for="corpRosterFile">
+                  <span>CSV / Excel İçe Aktar</span>
+                  <input id="corpRosterFile" type="file" accept=".csv,.xlsx,.xlsm" class="hidden" />
+                </label>
+                <a href="/api/corporate/template-csv" class="btn btn-sm" download="kurumsal_pc_sablon.csv">Şablon CSV İndir</a>
+                <button id="btnClearCorpDraft" class="btn btn-sm" type="button">Listeyi Temizle</button>
+              </div>
+              <span id="corpDraftTotalBadge" class="count-pill">4 bilgisayar listede</span>
+            </div>
 
-          <div class="roster-header">
-            <strong class="subhead-sm">Hedef Personel ve Bilgisayarlar (PC)</strong>
-            <div class="row-gap-6">
-              <label class="btn btn-sm" for="corpRosterFile">
-                <span>CSV / Excel Yükle</span>
-                <input id="corpRosterFile" type="file" accept=".csv,.xlsx,.xlsm" class="hidden" />
-              </label>
-              <a href="/api/corporate/template-csv" class="btn btn-sm" download="kurumsal_pc_sablon.csv">Şablon CSV</a>
-              <button id="btnAddCorpRecipient" class="btn btn-sm" type="button">+ PC Ekle</button>
+            <div class="quick-add-bar" aria-label="Hızlı PC ekleme">
+              <div>
+                <label for="cpAddName" class="hidden">Personel Ad Soyad</label>
+                <input id="cpAddName" type="text" placeholder="Personel Ad Soyad" />
+              </div>
+              <div>
+                <label for="cpAddDept" class="hidden">Departman</label>
+                <input id="cpAddDept" type="text" value="Finans" placeholder="Departman" />
+              </div>
+              <div>
+                <label for="cpAddPc" class="hidden">Bilgisayar Adı</label>
+                <input id="cpAddPc" type="text" placeholder="PC Adı (Örn. FIN-PC-019)" />
+              </div>
+              <div>
+                <label for="cpAddIp" class="hidden">IP Adresi</label>
+                <input id="cpAddIp" type="text" value="10.10.1.50" placeholder="IP Adresi" />
+              </div>
+              <button id="btnAddCorpRecipient" class="btn btn-sm btn-primary" type="button">+ Listeye Ekle</button>
+            </div>
+
+            <div class="table-toolbar">
+              <div class="toolbar-left">
+                <label for="corpDraftSearch" class="hidden">Taslak PC ara</label>
+                <input id="corpDraftSearch" class="table-search" type="text" placeholder="Eklenen listede personel, birim veya PC ara..." />
+              </div>
+              <span class="hint-sm">Sayfa başına 8 bilgisayar gösterilir; dağıtımda tüm liste işlenir.</span>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col" class="num">#</th>
+                    <th scope="col">Personel</th>
+                    <th scope="col">Departman</th>
+                    <th scope="col">Hedef PC Adı</th>
+                    <th scope="col">IP Adresi</th>
+                    <th scope="col" class="col-actions">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="corpRecipientRows"></tbody>
+              </table>
+            </div>
+            <div id="corpDraftPagination" class="pagination-bar"></div>
+
+            <div class="wizard-footer">
+              <button id="btnCorpPrev2" type="button" class="btn" data-goto-stepper="corpWizard" data-goto-step="1">Geri: Belge Seçimi</button>
+              <button id="btnCorpNext2" type="button" class="btn btn-primary" data-goto-stepper="corpWizard" data-goto-step="3">İleri: Özet ve Oluştur</button>
             </div>
           </div>
-          <div id="corpRecipientRows" class="roster-list"></div>
 
-          <button id="btnCreateCorpDist" class="btn btn-primary full-btn" type="button">
-            Her PC'ye Özel İmzalı Kopya Oluştur
-          </button>
-          <div id="corpSummaryBox" class="hidden mt-10"></div>
+          <!-- Corporate Step 3 -->
+          <div class="step-pane" data-step-pane="corpWizard:3">
+            <div id="corpWizardSummary" class="wizard-summary-grid mb-14"></div>
+
+            <button id="btnCreateCorpDist" class="btn btn-primary full-btn" type="button">
+              Her PC'ye Özel İmzalı Kopya Oluştur
+            </button>
+            <div id="corpSummaryBox" class="hidden mt-12">
+              <button id="btnCorpGoToRecords" type="button" class="btn btn-secondary-solid full-btn">
+                Canlı PC İzleme Tablosuna Git
+              </button>
+            </div>
+
+            <div class="wizard-footer">
+              <button id="btnCorpPrev3" type="button" class="btn" data-goto-stepper="corpWizard" data-goto-step="2">Geri: Personel Listesi</button>
+            </div>
+          </div>
         </div>
+      </div>
 
+      <!-- Corporate Subtab 2: Live PC Monitoring Table -->
+      <div class="subtab-panel" data-subtab-panel="corporate:records">
         <div class="card">
           <div class="card-head">
             <div>
@@ -1029,6 +1474,7 @@
               <tbody id="corpRecordsBody"></tbody>
             </table>
           </div>
+          <div id="corpRecordsPagination" class="pagination-bar"></div>
         </div>
       </div>
     </section>

@@ -22,10 +22,24 @@ const FUNSD_LABELS_TR = {
 const TR_MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
 
 const ROLE_TABS = {
-  admin: ['viewer', 'analyze', 'custody', 'capture', 'academic', 'exams', 'corporate'],
+  admin: ['viewer', 'analyze', 'exams', 'corporate', 'custody', 'academic', 'capture'],
   proctor: ['exams', 'analyze', 'custody'],
   analyst: ['analyze', 'custody', 'academic', 'viewer'],
 };
+
+const DEFAULT_EXAM_STUDENTS = [
+  { student_no: '220104011', student_name: 'Zeynep Kaya', exam_room: 'Amfi B2', booklet_group: 'A' },
+  { student_no: '220104024', student_name: 'Emre Demir', exam_room: 'Amfi B2', booklet_group: 'B' },
+  { student_no: '220104037', student_name: 'Elif Arslan', exam_room: 'Salon C1', booklet_group: 'A' },
+  { student_no: '220104052', student_name: 'Kerem Şahin', exam_room: 'Salon C1', booklet_group: 'B' },
+];
+
+const DEFAULT_CORP_RECIPIENTS = [
+  { employee_name: 'Ahmet Yılmaz', employee_email: 'ahmet.yilmaz@kurum.local', department: 'Finans', pc_hostname: 'FIN-PC-014', pc_ip: '10.10.2.14' },
+  { employee_name: 'Merve Çelik', employee_email: 'merve.celik@kurum.local', department: 'Hukuk', pc_hostname: 'HUKUK-NB-007', pc_ip: '10.10.4.7' },
+  { employee_name: 'Caner Aydın', employee_email: 'caner.aydin@kurum.local', department: 'Bilgi İşlem', pc_hostname: 'BT-WS-022', pc_ip: '10.10.1.22' },
+  { employee_name: 'Selin Aksoy', employee_email: 'selin.aksoy@kurum.local', department: 'Yönetim', pc_hostname: 'YNT-MAC-003', pc_ip: '10.10.9.3' },
+];
 
 const state = {
   lastEmbedResult: null,
@@ -37,11 +51,22 @@ const state = {
   examRecordsCache: [],
   corpRecordsCache: [],
   metaRowsCache: [],
+  examDraftStudents: DEFAULT_EXAM_STUDENTS.map((s) => ({ ...s })),
+  corpDraftRecipients: DEFAULT_CORP_RECIPIENTS.map((r) => ({ ...r })),
   custodyFilter: 'all',
   accessFilter: 'all',
   h3Filter: 'all',
   examFilter: 'all',
   corpFilter: 'all',
+  pages: {
+    custody: 1,
+    access: 1,
+    h3: 1,
+    examDraft: 1,
+    examRecords: 1,
+    corpDraft: 1,
+    corpRecords: 1,
+  },
   sort: {
     custody: { key: 'analyzed_at_utc', dir: 'desc' },
     access: { key: 'session_id', dir: 'desc' },
@@ -119,6 +144,52 @@ function renderEmptyRow(colspan, title, hint) {
   `;
 }
 
+function renderPagination(containerId, totalItems, pageSize, currentPage, onPageChange) {
+  const box = $(containerId);
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.max(1, Math.min(totalPages, currentPage));
+  const start = (safePage - 1) * pageSize;
+  const end = Math.min(totalItems, start + pageSize);
+
+  if (!box) return { start, end, page: safePage };
+  if (totalItems === 0) {
+    box.innerHTML = '';
+    return { start: 0, end: 0, page: 1 };
+  }
+
+  const pageNumbers = new Set([1, totalPages, safePage - 1, safePage, safePage + 1]);
+  const sortedNums = Array.from(pageNumbers)
+    .filter((n) => n >= 1 && n <= totalPages)
+    .sort((a, b) => a - b);
+
+  let btnsHtml = `<button type="button" class="page-btn" data-pg="${safePage - 1}" ${safePage <= 1 ? 'disabled' : ''}>Önceki</button>`;
+  let prev = 0;
+  sortedNums.forEach((n) => {
+    if (prev && n - prev > 1) {
+      btnsHtml += '<span class="hint-sm" style="padding:0 4px;">...</span>';
+    }
+    btnsHtml += `<button type="button" class="page-btn ${n === safePage ? 'active' : ''}" data-pg="${n}">${n}</button>`;
+    prev = n;
+  });
+  btnsHtml += `<button type="button" class="page-btn" data-pg="${safePage + 1}" ${safePage >= totalPages ? 'disabled' : ''}>Sonraki</button>`;
+
+  box.innerHTML = `
+    <span class="pagination-info">${start + 1}-${end} / ${totalItems} kayıt (Sayfa ${safePage}/${totalPages})</span>
+    <div class="pagination-controls">${btnsHtml}</div>
+  `;
+
+  box.querySelectorAll('.page-btn[data-pg]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = Number(btn.dataset.pg);
+      if (next >= 1 && next <= totalPages && next !== safePage) {
+        onPageChange(next);
+      }
+    });
+  });
+
+  return { start, end, page: safePage };
+}
+
 function sortItems(items, sortCfg, getters) {
   if (!sortCfg || !sortCfg.key || !getters[sortCfg.key]) return [...items];
   const getter = getters[sortCfg.key];
@@ -144,6 +215,90 @@ function wireFilterGroup(attrName, onSelect) {
   });
 }
 
+/* Sub-tabs Controller */
+function activateSubtab(group, subtab) {
+  document.querySelectorAll(`[data-subtab-group="${group}"]`).forEach((b) => {
+    const on = b.dataset.subtab === subtab;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  document.querySelectorAll(`[data-subtab-panel^="${group}:"]`).forEach((p) => {
+    p.classList.toggle('active', p.dataset.subtabPanel === `${group}:${subtab}`);
+  });
+}
+
+document.querySelectorAll('[data-subtab-group]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    activateSubtab(btn.dataset.subtabGroup, btn.dataset.subtab);
+  });
+});
+
+/* Stepper Controller */
+function setStepperStep(stepperName, stepNum) {
+  const s = Number(stepNum);
+  const items = document.querySelectorAll(`.stepper[data-stepper="${stepperName}"] .stepper-item`);
+  items.forEach((btn) => {
+    const n = Number(btn.dataset.step);
+    btn.classList.toggle('active', n === s);
+    btn.classList.toggle('done', n < s);
+    if (n === s) btn.setAttribute('aria-current', 'step');
+    else btn.removeAttribute('aria-current');
+  });
+
+  if (stepperName === 'viewer') {
+    [1, 2, 3].forEach((n) => {
+      const pane = $(`viewerStep${n}`);
+      if (pane) pane.classList.toggle('active', n === s);
+    });
+  } else {
+    document.querySelectorAll(`[data-step-pane^="${stepperName}:"]`).forEach((pane) => {
+      pane.classList.toggle('active', pane.dataset.stepPane === `${stepperName}:${s}`);
+    });
+  }
+
+  if (stepperName === 'examWizard' && s === 3) updateExamWizardSummary();
+  if (stepperName === 'corpWizard' && s === 3) updateCorpWizardSummary();
+}
+
+document.querySelectorAll('.stepper[data-stepper]').forEach((stepper) => {
+  const name = stepper.dataset.stepper;
+  stepper.querySelectorAll('.stepper-item[data-step]').forEach((btn) => {
+    btn.addEventListener('click', () => setStepperStep(name, btn.dataset.step));
+  });
+});
+
+document.querySelectorAll('[data-goto-stepper]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setStepperStep(btn.dataset.gotoStepper, btn.dataset.gotoStep);
+  });
+});
+
+/* Quick Orientation Guide */
+if ($('btnToggleGuide') && $('quickGuidePanel')) {
+  $('btnToggleGuide').addEventListener('click', () => {
+    const open = !$('quickGuidePanel').classList.contains('hidden');
+    $('quickGuidePanel').classList.toggle('hidden', open);
+    $('btnToggleGuide').setAttribute('aria-expanded', open ? 'false' : 'true');
+  });
+}
+
+if ($('btnCloseGuide') && $('quickGuidePanel')) {
+  $('btnCloseGuide').addEventListener('click', () => {
+    $('quickGuidePanel').classList.add('hidden');
+    if ($('btnToggleGuide')) $('btnToggleGuide').setAttribute('aria-expanded', 'false');
+  });
+}
+
+document.querySelectorAll('[data-jump-tab]').forEach((card) => {
+  card.addEventListener('click', () => {
+    const targetBtn = document.querySelector(`.tab-btn[data-tab="${card.dataset.jumpTab}"]`);
+    if (targetBtn) targetBtn.click();
+    if ($('quickGuidePanel')) $('quickGuidePanel').classList.add('hidden');
+    if ($('btnToggleGuide')) $('btnToggleGuide').setAttribute('aria-expanded', 'false');
+  });
+});
+
+/* Sortable Headers */
 document.querySelectorAll('th.sortable').forEach((th) => {
   th.setAttribute('tabindex', '0');
   const toggleSort = () => {
@@ -158,10 +313,19 @@ document.querySelectorAll('th.sortable').forEach((th) => {
       hdr.setAttribute('aria-sort', hdr === th ? (nextDir === 'asc' ? 'ascending' : 'descending') : 'none');
     });
 
-    if (tbl === 'custody' || tbl === 'access') renderCustodyTables();
+    if (tbl === 'custody' || tbl === 'access') {
+      state.pages[tbl] = 1;
+      renderCustodyTables();
+    }
     if (tbl === 'meta') renderMetaTable();
-    if (tbl === 'exams') renderExamTable();
-    if (tbl === 'corp') renderCorporateTable();
+    if (tbl === 'exams') {
+      state.pages.examRecords = 1;
+      renderExamTable();
+    }
+    if (tbl === 'corp') {
+      state.pages.corpRecords = 1;
+      renderCorporateTable();
+    }
   };
   th.addEventListener('click', toggleSort);
   th.addEventListener('keydown', (e) => {
@@ -216,7 +380,7 @@ if ($('btnThemeToggle')) {
   });
 }
 
-// Navigation tabs with ARIA selection sync
+// Main Tab Navigation
 document.querySelectorAll('.tab-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.tab-btn').forEach((b) => {
@@ -247,8 +411,9 @@ if ($('roleSelect')) {
       if (ok && !firstVisibleBtn) firstVisibleBtn = btn;
       if (ok && btn.classList.contains('active')) activeStillVisible = true;
     });
-    document.querySelectorAll('.nav-sep').forEach((sep) => {
-      sep.classList.toggle('hidden', e.target.value !== 'admin');
+    const isAdmin = e.target.value === 'admin';
+    document.querySelectorAll('.nav-sep, .nav-group-label').forEach((el) => {
+      el.classList.toggle('hidden', !isAdmin);
     });
     if (!activeStillVisible && firstVisibleBtn) firstVisibleBtn.click();
   });
@@ -320,8 +485,13 @@ async function init() {
     $('engineStatusPill').innerHTML = `<span class="status-dot warn" aria-hidden="true"></span><span>Bağlantı Sorunu: ${escapeHtml(err.message)}</span>`;
   }
   refreshLogs();
+  refreshExamDistributions();
+  refreshCorporateDistributions();
+  updateExamWizardSummary();
+  updateCorpWizardSummary();
 }
 
+/* TAB 1: VIEWER */
 function renderViewerImage() {
   if (!state.lastEmbedResult) return;
   const img = $('watermarkedPreviewImg');
@@ -380,6 +550,9 @@ $('btnCreateSession').addEventListener('click', async () => {
     $('btnSimulateExamAndSend').disabled = false;
     $('btnSimulateAttackAndSend').disabled = false;
     $('btnDownloadWatermarked').disabled = false;
+    if ($('btnViewerGoStep3')) $('btnViewerGoStep3').disabled = false;
+
+    setStepperStep('viewer', 2);
     showToast(`Belge #${data.session_id} koduyla görünmez olarak imzalandı.`, 'ok');
   } catch (err) {
     showToast(`Hata: ${err.message}`, 'err');
@@ -388,6 +561,10 @@ $('btnCreateSession').addEventListener('click', async () => {
     btn.textContent = 'Görünmez İmza Ekle ve Belgeyi Aç';
   }
 });
+
+if ($('btnViewerGoStep3')) {
+  $('btnViewerGoStep3').addEventListener('click', () => setStepperStep('viewer', 3));
+}
 
 $('btnDownloadWatermarked').addEventListener('click', () => {
   if (!state.lastEmbedResult) return;
@@ -456,6 +633,27 @@ $('btnSimulateExamAndSend').addEventListener('click', () => {
   runAttackAndSend('exam_marks', $('btnSimulateExamAndSend'), 'İşaretleniyor...', 'Sınav İşareti');
 });
 
+/* TAB 2: FORENSIC ANALYZER */
+function setAnalyzeStepperStage(stage) {
+  const s1 = $('anStep1');
+  const s2 = $('anStep2');
+  const s3 = $('anStep3');
+  if (!s1 || !s2 || !s3) return;
+  [s1, s2, s3].forEach((el) => {
+    el.classList.remove('active', 'done');
+  });
+  if (stage === 1) {
+    s1.classList.add('active');
+  } else if (stage === 2) {
+    s1.classList.add('done');
+    s2.classList.add('active');
+  } else if (stage >= 3) {
+    s1.classList.add('done');
+    s2.classList.add('done');
+    s3.classList.add('done', 'active');
+  }
+}
+
 function loadSuspectBlob(blob, filename) {
   return new Promise((resolve) => {
     state.suspectBlob = blob;
@@ -470,6 +668,7 @@ function loadSuspectBlob(blob, filename) {
       $('btnAutoCorners').disabled = false;
       $('btnResetCorners').disabled = false;
       $('btnRunForensic').disabled = false;
+      setAnalyzeStepperStage(2);
 
       resetCornersToFullFrame();
       try {
@@ -704,6 +903,7 @@ function humanConditionLabel(code) {
 function renderForensicResults(data) {
   state.lastAnalyzeResult = data;
   state.lastAnalyzeLayer = 'overlay';
+  setAnalyzeStepperStage(3);
   const dec = data.decode_result;
   const cust = data.custody;
 
@@ -845,14 +1045,16 @@ function renderForensicResults(data) {
   rImg.src = `data:image/png;base64,${data.rectified_image_b64}`;
 }
 
-/* TAB 3: CUSTODY & ACCESS LOGS (Sortable + Filterable Ledgers) */
+/* TAB 3: CUSTODY & ACCESS LOGS (SUB-TABBED + PAGINATED 10/page) */
 wireFilterGroup('data-custody-filter', (val) => {
   state.custodyFilter = val;
+  state.pages.custody = 1;
   renderCustodyTables();
 });
 
 wireFilterGroup('data-access-filter', (val) => {
   state.accessFilter = val;
+  state.pages.access = 1;
   renderCustodyTables();
 });
 
@@ -879,9 +1081,13 @@ function renderCustodyTables() {
     confidence_score: (c) => Number(c.confidence_score || 0),
   });
 
-  if ($('custodyCountBadge')) {
-    $('custodyCountBadge').textContent = `${cases.length} kayıt`;
-  }
+  if ($('custodyCountBadge')) $('custodyCountBadge').textContent = `${cases.length} kayıt`;
+
+  const cSlice = renderPagination('custodyPagination', cases.length, 10, state.pages.custody, (pg) => {
+    state.pages.custody = pg;
+    renderCustodyTables();
+  });
+  state.pages.custody = cSlice.page;
 
   const tbodyC = $('custodyTableBody');
   tbodyC.innerHTML = '';
@@ -889,10 +1095,10 @@ function renderCustodyTables() {
     tbodyC.innerHTML = renderEmptyRow(
       7,
       'Eşleşen adli inceleme kaydı yok',
-      '1. veya 2. sekmeden belge taraması yaptığınızda mühürlü kayıtlar burada listelenir.'
+      'Tek Belge İmzala veya Sızdıranı Bul sekmesinden tarama yaptığınızda mühürlü kayıtlar burada listelenir.'
     );
   } else {
-    cases.forEach((c) => {
+    cases.slice(cSlice.start, cSlice.end).forEach((c) => {
       const isDef = c.verdict === 'HIGH_CONFIDENCE_MATCH' || c.verdict === 'DEFINITE_MATCH';
       const isProb = c.verdict === 'MODERATE_CONFIDENCE_MATCH' || c.verdict === 'PROBABLE_MATCH';
       const cls = isDef ? 'ok' : isProb ? 'warn' : 'danger';
@@ -905,9 +1111,7 @@ function renderCustodyTables() {
           <span class="cell-primary">${escapeHtml(formatTrDate(c.analyzed_at_utc))}</span>
           <span class="cell-sub">Uzman: ${escapeHtml(c.analyst_id || 'sistem')}</span>
         </td>
-        <td>
-          <span class="cell-primary">${escapeHtml(c.evidence_filename)}</span>
-        </td>
+        <td><span class="cell-primary">${escapeHtml(c.evidence_filename)}</span></td>
         <td class="mono">${c.recovered_session_id ? `#${c.recovered_session_id}` : '<span class="cell-sub">Yok</span>'}</td>
         <td><span class="status-chip ${cls}">${label}</span></td>
         <td>${renderMeterCell(pct, `%${pct}`, cls)}</td>
@@ -932,9 +1136,13 @@ function renderCustodyTables() {
     embed_psnr_db: (l) => Number(l.embed_psnr_db || 0),
   });
 
-  if ($('accessCountBadge')) {
-    $('accessCountBadge').textContent = `${logs.length} oturum`;
-  }
+  if ($('accessCountBadge')) $('accessCountBadge').textContent = `${logs.length} oturum`;
+
+  const aSlice = renderPagination('accessPagination', logs.length, 10, state.pages.access, (pg) => {
+    state.pages.access = pg;
+    renderCustodyTables();
+  });
+  state.pages.access = aSlice.page;
 
   const tbodyA = $('accessLogsTableBody');
   tbodyA.innerHTML = '';
@@ -942,10 +1150,10 @@ function renderCustodyTables() {
     tbodyA.innerHTML = renderEmptyRow(
       6,
       'Eşleşen erişim oturumu yok',
-      'Filtreleri temizleyin veya 1. sekmeden yeni bir imzalı oturum açın.'
+      'Filtreleri temizleyin veya Tek Belge İmzala sekmesinden yeni bir oturum açın.'
     );
   } else {
-    logs.forEach((l) => {
+    logs.slice(aSlice.start, aSlice.end).forEach((l) => {
       const tr = document.createElement('tr');
       const isOnnx = String(l.engine_used || '').toLowerCase() === 'onnx';
       tr.innerHTML = `
@@ -984,12 +1192,21 @@ async function refreshLogs() {
 }
 
 $('btnRefreshLogs').addEventListener('click', refreshLogs);
-$('custodySearchInput').addEventListener('input', renderCustodyTables);
-if ($('accessSearchInput')) $('accessSearchInput').addEventListener('input', renderCustodyTables);
+$('custodySearchInput').addEventListener('input', () => {
+  state.pages.custody = 1;
+  renderCustodyTables();
+});
+if ($('accessSearchInput')) {
+  $('accessSearchInput').addEventListener('input', () => {
+    state.pages.access = 1;
+    renderCustodyTables();
+  });
+}
 
 /* TAB 4: H3 FIELD CAPTURE */
 wireFilterGroup('data-h3-filter', (val) => {
   state.h3Filter = val;
+  state.pages.h3 = 1;
   if (state.h3Cache) renderH3Table(state.h3Cache);
 });
 
@@ -1023,16 +1240,22 @@ function renderH3Table(data) {
   const rows = allRows.filter((r) => state.h3Filter === 'all' || r.split === state.h3Filter);
   if ($('h3CountBadge')) $('h3CountBadge').textContent = `${rows.length} çekim`;
 
+  const sl = renderPagination('h3Pagination', rows.length, 10, state.pages.h3, (pg) => {
+    state.pages.h3 = pg;
+    renderH3Table(data);
+  });
+  state.pages.h3 = sl.page;
+
   tbody.innerHTML = '';
   if (!rows.length) {
     tbody.innerHTML = renderEmptyRow(
       6,
       'Telefon fotoğrafı bulunamadı',
-      'Soldaki formdan telefonla çekilmiş kare yüklediğinizde burada sıralanır.'
+      '2. Adım formundan telefonla çekilmiş kare yüklediğinizde burada sayfalı olarak sıralanır.'
     );
     return;
   }
-  rows.forEach((r) => {
+  rows.slice(sl.start, sl.end).forEach((r) => {
     const isTest = r.split === 'test';
     const tr = document.createElement('tr');
     tr.innerHTML = `
@@ -1128,7 +1351,7 @@ $('btnSaveH3Capture').addEventListener('click', async () => {
   }
 });
 
-/* TAB 5: ACADEMIC BENCHMARK & FUNSD EXTERNAL VERIFICATION */
+/* TAB 5: ACADEMIC BENCHMARK */
 function renderMetaTable() {
   const metaBody = $('acMetaBody');
   if (!metaBody) return;
@@ -1306,10 +1529,8 @@ async function refreshAcademicSummary() {
         : '7-model kıyaslama verisi bekleniyor';
     }
 
-    // 1. 50-Page Real FUNSD Benchmark
     renderFunsdBenchmark(data.real_external_funsd);
 
-    // 2. Adversarial Unified Table + Concise Summary Strip
     const barsWrap = $('acAttackBars');
     const advBody = $('acAdversarialBody');
     barsWrap.innerHTML = '';
@@ -1373,10 +1594,8 @@ async function refreshAcademicSummary() {
       `;
     }
 
-    // 3. 7-Model Meta-Verifier Table
     renderMetaTable();
 
-    // 4. Steganalysis Table
     const stegBody = $('acStegBody');
     stegBody.innerHTML = '';
     const steg = adv.steganalysis_resistance || {};
@@ -1422,50 +1641,134 @@ $('btnRefreshAcademic').addEventListener('click', () => {
   refreshAcademicSummary();
 });
 
-/* TAB 6: EXAM DISTRIBUTION MODULE */
-const DEFAULT_EXAM_STUDENTS = [
-  { student_no: '220104011', student_name: 'Zeynep Kaya', exam_room: 'Amfi B2', booklet_group: 'A' },
-  { student_no: '220104024', student_name: 'Emre Demir', exam_room: 'Amfi B2', booklet_group: 'B' },
-  { student_no: '220104037', student_name: 'Elif Arslan', exam_room: 'Salon C1', booklet_group: 'A' },
-  { student_no: '220104052', student_name: 'Kerem Şahin', exam_room: 'Salon C1', booklet_group: 'B' },
-];
+/* TAB 6: EXAM DISTRIBUTION MODULE (PAGINATED DRAFT FOR 100+ STUDENTS + WIZARD + PAGINATED RECORDS) */
+function renderExamDraftTable() {
+  const tbody = $('examStudentRows');
+  if (!tbody) return;
+  const q = (($('examDraftSearch') && $('examDraftSearch').value) || '').trim().toLowerCase();
+  const indexed = state.examDraftStudents.map((s, idx) => ({ ...s, _idx: idx }));
+  const filtered = indexed.filter((s) => {
+    if (!q) return true;
+    return `${s.student_no} ${s.student_name} ${s.exam_room} ${s.booklet_group}`.toLowerCase().includes(q);
+  });
 
-function renumberRosterCards(containerId, labelPrefix) {
-  const cards = document.querySelectorAll(`#${containerId} > .roster-card`);
-  cards.forEach((card, i) => {
-    const idxEl = card.querySelector('.roster-index');
-    if (idxEl) idxEl.textContent = `${labelPrefix} #${i + 1}`;
+  if ($('examDraftTotalBadge')) {
+    $('examDraftTotalBadge').textContent = `${state.examDraftStudents.length} öğrenci listede`;
+  }
+
+  const sl = renderPagination('examDraftPagination', filtered.length, 8, state.pages.examDraft, (pg) => {
+    state.pages.examDraft = pg;
+    renderExamDraftTable();
+  });
+  state.pages.examDraft = sl.page;
+
+  tbody.innerHTML = '';
+  if (!filtered.length) {
+    tbody.innerHTML = renderEmptyRow(
+      6,
+      'Listede gösterilecek öğrenci yok',
+      'CSV/Excel içe aktarın veya yukarıdaki hızlı ekleme çubuğunu kullanarak öğrenci ekleyin.'
+    );
+    return;
+  }
+
+  filtered.slice(sl.start, sl.end).forEach((s) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="num">${s._idx + 1}</td>
+      <td class="mono">${escapeHtml(s.student_no)}</td>
+      <td><span class="cell-primary">${escapeHtml(s.student_name)}</span></td>
+      <td>${escapeHtml(s.exam_room)}</td>
+      <td><span class="badge seal">Grup ${escapeHtml(s.booklet_group || 'A')}</span></td>
+      <td class="col-actions"><button type="button" class="roster-remove-btn ex-del-btn" data-idx="${s._idx}">Sil</button></td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  tbody.querySelectorAll('.ex-del-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.idx);
+      state.examDraftStudents.splice(idx, 1);
+      renderExamDraftTable();
+      updateExamWizardSummary();
+    });
   });
 }
 
-function appendExamStudentRow(st = { student_no: '', student_name: '', exam_room: 'Salon A1', booklet_group: 'A' }) {
-  const wrap = $('examStudentRows');
-  if (!wrap) return;
-  const card = document.createElement('div');
-  card.className = 'roster-card';
-  card.innerHTML = `
-    <div class="roster-card-head">
-      <span class="roster-index">Öğrenci</span>
-      <button type="button" class="roster-remove-btn" aria-label="Öğrenciyi listeden kaldır">Sil</button>
+function updateExamWizardSummary() {
+  const box = $('examWizardSummary');
+  if (!box) return;
+  const total = state.examDraftStudents.length;
+  const groups = {};
+  state.examDraftStudents.forEach((s) => {
+    const g = String(s.booklet_group || 'A').toUpperCase();
+    groups[g] = (groups[g] || 0) + 1;
+  });
+  const grpText = Object.entries(groups).map(([k, v]) => `${k}: ${v}`).join(' · ') || 'Yok';
+  const title = $('examTitleInput') ? $('examTitleInput').value.trim() : 'Sınav';
+  const code = $('examCourseCode') ? $('examCourseCode').value.trim() : 'BLM';
+  const bannerOn = $('examVisibleBannerChk') && $('examVisibleBannerChk').checked;
+
+  box.innerHTML = `
+    <div class="metric-box">
+      <span class="metric-label">Sınav ve Ders</span>
+      <span class="metric-value">${escapeHtml(code)}</span>
+      <span class="metric-sub">${escapeHtml(title)}</span>
     </div>
-    <div class="roster-card-grid">
-      <input type="text" class="ex-no" value="${escapeHtml(st.student_no)}" placeholder="Öğrenci No" aria-label="Öğrenci No" />
-      <input type="text" class="ex-name" value="${escapeHtml(st.student_name)}" placeholder="Ad Soyad" aria-label="Öğrenci Adı" />
-      <input type="text" class="ex-room" value="${escapeHtml(st.exam_room)}" placeholder="Salon" aria-label="Sınav Salonu" />
-      <input type="text" class="ex-grp" value="${escapeHtml(st.booklet_group)}" placeholder="Grup (A/B)" aria-label="Kitapçık Grubu" />
+    <div class="metric-box">
+      <span class="metric-label">Üretilecek Kitapçık</span>
+      <span class="metric-value kpi-ok">${total} Öğrenci</span>
+      <span class="metric-sub">Her öğrenciye ayrı görünmez ID</span>
+    </div>
+    <div class="metric-box">
+      <span class="metric-label">Kitapçık Grupları</span>
+      <span class="metric-value">${escapeHtml(grpText)}</span>
+      <span class="metric-sub">Salon dağılımına göre</span>
+    </div>
+    <div class="metric-box">
+      <span class="metric-label">Üst Bilgi Bandı</span>
+      <span class="metric-value">${bannerOn ? 'Açık' : 'Kapalı (Gizli)'}</span>
+      <span class="metric-sub">PDF + CSV + ZIP olarak iner</span>
     </div>
   `;
-  card.querySelector('.roster-remove-btn').addEventListener('click', () => {
-    card.remove();
-    renumberRosterCards('examStudentRows', 'Öğrenci');
-  });
-  wrap.appendChild(card);
-  renumberRosterCards('examStudentRows', 'Öğrenci');
 }
 
-DEFAULT_EXAM_STUDENTS.forEach(appendExamStudentRow);
+renderExamDraftTable();
+if ($('examDraftSearch')) {
+  $('examDraftSearch').addEventListener('input', () => {
+    state.pages.examDraft = 1;
+    renderExamDraftTable();
+  });
+}
+
+if ($('btnClearExamDraft')) {
+  $('btnClearExamDraft').addEventListener('click', () => {
+    state.examDraftStudents = [];
+    state.pages.examDraft = 1;
+    renderExamDraftTable();
+    updateExamWizardSummary();
+    showToast('Taslak öğrenci listesi temizlendi.', 'info');
+  });
+}
+
 if ($('btnAddExamStudent')) {
-  $('btnAddExamStudent').addEventListener('click', () => appendExamStudentRow());
+  $('btnAddExamStudent').addEventListener('click', () => {
+    const no = ($('exAddNo').value || '').trim();
+    const name = ($('exAddName').value || '').trim();
+    const room = ($('exAddRoom').value || 'Salon A1').trim();
+    const grp = ($('exAddGrp').value || 'A').trim();
+    if (!no && !name) {
+      showToast('Lütfen öğrenci numarası veya ad soyad girin.', 'err');
+      return;
+    }
+    state.examDraftStudents.push({ student_no: no || '-', student_name: name || 'Öğrenci', exam_room: room, booklet_group: grp });
+    $('exAddNo').value = '';
+    $('exAddName').value = '';
+    state.pages.examDraft = Math.max(1, Math.ceil(state.examDraftStudents.length / 8));
+    renderExamDraftTable();
+    updateExamWizardSummary();
+    showToast('Öğrenci listeye eklendi.', 'ok');
+  });
 }
 
 if ($('examRosterFile')) {
@@ -1478,8 +1781,10 @@ if ($('examRosterFile')) {
       const res = await fetch('/api/exams/parse-roster', { method: 'POST', body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Liste okunamadı');
-      $('examStudentRows').innerHTML = '';
-      (data.students || []).forEach(appendExamStudentRow);
+      state.examDraftStudents = (data.students || []).map((s) => ({ ...s }));
+      state.pages.examDraft = 1;
+      renderExamDraftTable();
+      updateExamWizardSummary();
       showToast(`${data.count} öğrenci listeden yüklendi.`, 'ok');
     } catch (err) {
       showToast(`Liste hatası: ${err.message}`, 'err');
@@ -1513,6 +1818,7 @@ async function leakDistributionCopyAndAnalyze(sessionId, attackType) {
 
 wireFilterGroup('data-exam-filter', (val) => {
   state.examFilter = val;
+  state.pages.examRecords = 1;
   renderExamTable();
 });
 
@@ -1536,18 +1842,25 @@ function renderExamTable() {
   });
 
   if ($('examCountBadge')) $('examCountBadge').textContent = `${records.length} kitapçık`;
+  if ($('examTabCount')) $('examTabCount').textContent = String(state.examRecordsCache.length);
+
+  const sl = renderPagination('examRecordsPagination', records.length, 10, state.pages.examRecords, (pg) => {
+    state.pages.examRecords = pg;
+    renderExamTable();
+  });
+  state.pages.examRecords = sl.page;
 
   tbody.innerHTML = '';
   if (!records.length) {
     tbody.innerHTML = renderEmptyRow(
       5,
       'Eşleşen öğrenci kitapçığı yok',
-      'Soldaki formdan yeni sınav kitapçığı üretin veya arama filtresini temizleyin.'
+      'Yeni Sınav Paketi Hazırla sekmesinden sınav üretin veya arama filtresini temizleyin.'
     );
     return;
   }
 
-  records.forEach((r) => {
+  records.slice(sl.start, sl.end).forEach((r) => {
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td>
@@ -1586,18 +1899,25 @@ async function refreshExamDistributions() {
 }
 
 if ($('btnRefreshExams')) $('btnRefreshExams').addEventListener('click', refreshExamDistributions);
-if ($('examSearchInput')) $('examSearchInput').addEventListener('input', renderExamTable);
+if ($('examSearchInput')) {
+  $('examSearchInput').addEventListener('input', () => {
+    state.pages.examRecords = 1;
+    renderExamTable();
+  });
+}
+if ($('btnExamGoToRecords')) {
+  $('btnExamGoToRecords').addEventListener('click', () => activateSubtab('exams', 'records'));
+}
 
 if ($('btnCreateExamBatch')) {
   $('btnCreateExamBatch').addEventListener('click', async () => {
     const btn = $('btnCreateExamBatch');
-    const rows = Array.from(document.querySelectorAll('#examStudentRows > .roster-card'));
-    const students = rows
-      .map((r) => ({
-        student_no: r.querySelector('.ex-no').value.trim(),
-        student_name: r.querySelector('.ex-name').value.trim(),
-        exam_room: r.querySelector('.ex-room').value.trim(),
-        booklet_group: r.querySelector('.ex-grp').value.trim() || 'A',
+    const students = state.examDraftStudents
+      .map((s) => ({
+        student_no: String(s.student_no || '').trim(),
+        student_name: String(s.student_name || '').trim(),
+        exam_room: String(s.exam_room || '').trim(),
+        booklet_group: String(s.booklet_group || 'A').trim() || 'A',
       }))
       .filter((s) => s.student_no || s.student_name);
 
@@ -1634,43 +1954,135 @@ if ($('btnCreateExamBatch')) {
   });
 }
 
-/* TAB 7: CORPORATE FILE & PC TRACKING MODULE */
-const DEFAULT_CORP_RECIPIENTS = [
-  { employee_name: 'Ahmet Yılmaz', employee_email: 'ahmet.yilmaz@kurum.local', department: 'Finans', pc_hostname: 'FIN-PC-014', pc_ip: '10.10.2.14' },
-  { employee_name: 'Merve Çelik', employee_email: 'merve.celik@kurum.local', department: 'Hukuk', pc_hostname: 'HUKUK-NB-007', pc_ip: '10.10.4.7' },
-  { employee_name: 'Caner Aydın', employee_email: 'caner.aydin@kurum.local', department: 'Bilgi İşlem', pc_hostname: 'BT-WS-022', pc_ip: '10.10.1.22' },
-  { employee_name: 'Selin Aksoy', employee_email: 'selin.aksoy@kurum.local', department: 'Yönetim', pc_hostname: 'YNT-MAC-003', pc_ip: '10.10.9.3' },
-];
-
-function appendCorpRecipientRow(rc = { employee_name: '', employee_email: '', department: '', pc_hostname: '', pc_ip: '10.10.1.50' }) {
-  const wrap = $('corpRecipientRows');
-  if (!wrap) return;
-  const card = document.createElement('div');
-  card.className = 'roster-card';
-  card.innerHTML = `
-    <div class="roster-card-head">
-      <span class="roster-index">Hedef PC</span>
-      <button type="button" class="roster-remove-btn" aria-label="Bilgisayarı listeden kaldır">Sil</button>
-    </div>
-    <div class="roster-card-grid">
-      <input type="text" class="cp-name" value="${escapeHtml(rc.employee_name)}" placeholder="Ad Soyad" aria-label="Personel Adı" />
-      <input type="text" class="cp-dept" value="${escapeHtml(rc.department)}" placeholder="Departman" aria-label="Departman" />
-      <input type="text" class="cp-pc" value="${escapeHtml(rc.pc_hostname)}" placeholder="PC Adı" aria-label="Bilgisayar Adı" />
-      <input type="text" class="cp-ip" value="${escapeHtml(rc.pc_ip)}" placeholder="IP Adresi" aria-label="IP Adresi" />
-      <input type="hidden" class="cp-email" value="${escapeHtml(rc.employee_email)}" />
-    </div>
-  `;
-  card.querySelector('.roster-remove-btn').addEventListener('click', () => {
-    card.remove();
-    renumberRosterCards('corpRecipientRows', 'Hedef PC');
+/* TAB 7: CORPORATE PC TRACKING MODULE (PAGINATED DRAFT + WIZARD + PAGINATED RECORDS) */
+function renderCorpDraftTable() {
+  const tbody = $('corpRecipientRows');
+  if (!tbody) return;
+  const q = (($('corpDraftSearch') && $('corpDraftSearch').value) || '').trim().toLowerCase();
+  const indexed = state.corpDraftRecipients.map((r, idx) => ({ ...r, _idx: idx }));
+  const filtered = indexed.filter((r) => {
+    if (!q) return true;
+    return `${r.employee_name} ${r.department} ${r.pc_hostname} ${r.pc_ip}`.toLowerCase().includes(q);
   });
-  wrap.appendChild(card);
-  renumberRosterCards('corpRecipientRows', 'Hedef PC');
+
+  if ($('corpDraftTotalBadge')) {
+    $('corpDraftTotalBadge').textContent = `${state.corpDraftRecipients.length} bilgisayar listede`;
+  }
+
+  const sl = renderPagination('corpDraftPagination', filtered.length, 8, state.pages.corpDraft, (pg) => {
+    state.pages.corpDraft = pg;
+    renderCorpDraftTable();
+  });
+  state.pages.corpDraft = sl.page;
+
+  tbody.innerHTML = '';
+  if (!filtered.length) {
+    tbody.innerHTML = renderEmptyRow(
+      6,
+      'Listede gösterilecek personel/PC yok',
+      'CSV/Excel içe aktarın veya yukarıdaki hızlı ekleme çubuğunu kullanarak PC ekleyin.'
+    );
+    return;
+  }
+
+  filtered.slice(sl.start, sl.end).forEach((r) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="num">${r._idx + 1}</td>
+      <td><span class="cell-primary">${escapeHtml(r.employee_name)}</span></td>
+      <td>${escapeHtml(r.department)}</td>
+      <td class="mono">${escapeHtml(r.pc_hostname)}</td>
+      <td class="mono">${escapeHtml(r.pc_ip)}</td>
+      <td class="col-actions"><button type="button" class="roster-remove-btn cp-del-btn" data-idx="${r._idx}">Sil</button></td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  tbody.querySelectorAll('.cp-del-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.idx);
+      state.corpDraftRecipients.splice(idx, 1);
+      renderCorpDraftTable();
+      updateCorpWizardSummary();
+    });
+  });
 }
 
-DEFAULT_CORP_RECIPIENTS.forEach(appendCorpRecipientRow);
+function updateCorpWizardSummary() {
+  const box = $('corpWizardSummary');
+  if (!box) return;
+  const total = state.corpDraftRecipients.length;
+  const depts = new Set(state.corpDraftRecipients.map((r) => String(r.department || 'Genel').trim()).filter(Boolean));
+  const title = $('corpDocTitle') ? $('corpDocTitle').value.trim() : 'Kurumsal Belge';
+  const cls = $('corpClassification') ? $('corpClassification').value : 'GİZLİ';
+
+  box.innerHTML = `
+    <div class="metric-box">
+      <span class="metric-label">Belge Başlığı</span>
+      <span class="metric-value">${escapeHtml(title.slice(0, 28))}</span>
+      <span class="metric-sub">${escapeHtml(title)}</span>
+    </div>
+    <div class="metric-box">
+      <span class="metric-label">Gizlilik Sınıfı</span>
+      <span class="metric-value kpi-accent">${escapeHtml(cls)}</span>
+      <span class="metric-sub">Token bazlı indirme izleme</span>
+    </div>
+    <div class="metric-box">
+      <span class="metric-label">Hedef Bilgisayar (PC)</span>
+      <span class="metric-value kpi-ok">${total} PC</span>
+      <span class="metric-sub">Her PC'ye ayrı görünmez imza</span>
+    </div>
+    <div class="metric-box">
+      <span class="metric-label">Kapsanan Birim</span>
+      <span class="metric-value">${depts.size} Departman</span>
+      <span class="metric-sub">IP ve zaman damgalı kayıt</span>
+    </div>
+  `;
+}
+
+renderCorpDraftTable();
+if ($('corpDraftSearch')) {
+  $('corpDraftSearch').addEventListener('input', () => {
+    state.pages.corpDraft = 1;
+    renderCorpDraftTable();
+  });
+}
+
+if ($('btnClearCorpDraft')) {
+  $('btnClearCorpDraft').addEventListener('click', () => {
+    state.corpDraftRecipients = [];
+    state.pages.corpDraft = 1;
+    renderCorpDraftTable();
+    updateCorpWizardSummary();
+    showToast('Hedef PC listesi temizlendi.', 'info');
+  });
+}
+
 if ($('btnAddCorpRecipient')) {
-  $('btnAddCorpRecipient').addEventListener('click', () => appendCorpRecipientRow());
+  $('btnAddCorpRecipient').addEventListener('click', () => {
+    const name = ($('cpAddName').value || '').trim();
+    const dept = ($('cpAddDept').value || 'Genel').trim();
+    const pc = ($('cpAddPc').value || '').trim();
+    const ip = ($('cpAddIp').value || '10.10.1.50').trim();
+    if (!name && !pc) {
+      showToast('Lütfen personel adı veya PC adı girin.', 'err');
+      return;
+    }
+    const idx = state.corpDraftRecipients.length + 1;
+    state.corpDraftRecipients.push({
+      employee_name: name || `Personel ${idx}`,
+      employee_email: `personel${idx}@kurum.local`,
+      department: dept,
+      pc_hostname: pc || `PC-${idx}`,
+      pc_ip: ip,
+    });
+    $('cpAddName').value = '';
+    $('cpAddPc').value = '';
+    state.pages.corpDraft = Math.max(1, Math.ceil(state.corpDraftRecipients.length / 8));
+    renderCorpDraftTable();
+    updateCorpWizardSummary();
+    showToast('Personel / PC listeye eklendi.', 'ok');
+  });
 }
 
 if ($('corpRosterFile')) {
@@ -1683,8 +2095,10 @@ if ($('corpRosterFile')) {
       const res = await fetch('/api/corporate/parse-roster', { method: 'POST', body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Personel/PC listesi okunamadı');
-      $('corpRecipientRows').innerHTML = '';
-      (data.recipients || []).forEach(appendCorpRecipientRow);
+      state.corpDraftRecipients = (data.recipients || []).map((r) => ({ ...r }));
+      state.pages.corpDraft = 1;
+      renderCorpDraftTable();
+      updateCorpWizardSummary();
       showToast(`${data.count} personel / PC listeden yüklendi.`, 'ok');
     } catch (err) {
       showToast(`Liste hatası: ${err.message}`, 'err');
@@ -1696,6 +2110,7 @@ if ($('corpRosterFile')) {
 
 wireFilterGroup('data-corp-filter', (val) => {
   state.corpFilter = val;
+  state.pages.corpRecords = 1;
   renderCorporateTable();
 });
 
@@ -1721,18 +2136,25 @@ function renderCorporateTable() {
   });
 
   if ($('corpCountBadge')) $('corpCountBadge').textContent = `${records.length} kayıt`;
+  if ($('corpTabCount')) $('corpTabCount').textContent = String(state.corpRecordsCache.length);
+
+  const sl = renderPagination('corpRecordsPagination', records.length, 10, state.pages.corpRecords, (pg) => {
+    state.pages.corpRecords = pg;
+    renderCorporateTable();
+  });
+  state.pages.corpRecords = sl.page;
 
   tbody.innerHTML = '';
   if (!records.length) {
     tbody.innerHTML = renderEmptyRow(
       5,
       'Eşleşen kurumsal PC dağıtımı bulunamadı',
-      'Soldan personele özel kopya üretebilir veya arama filtresini temizleyebilirsiniz.'
+      'Yeni PC Dağıtımı Hazırla sekmesinden kopya üretebilir veya arama filtresini temizleyebilirsiniz.'
     );
     return;
   }
 
-  records.forEach((r) => {
+  records.slice(sl.start, sl.end).forEach((r) => {
     const isDl = r.status === 'DOWNLOADED';
     const statusChip = isDl
       ? `<span class="status-chip ok">İndirildi (${r.download_count} kez)</span>`
@@ -1773,7 +2195,10 @@ function renderCorporateTable() {
 }
 
 if ($('corpSearchInput')) {
-  $('corpSearchInput').addEventListener('input', renderCorporateTable);
+  $('corpSearchInput').addEventListener('input', () => {
+    state.pages.corpRecords = 1;
+    renderCorporateTable();
+  });
 }
 
 async function refreshCorporateDistributions() {
@@ -1795,21 +2220,23 @@ async function refreshCorporateDistributions() {
 }
 
 if ($('btnRefreshCorp')) $('btnRefreshCorp').addEventListener('click', refreshCorporateDistributions);
+if ($('btnCorpGoToRecords')) {
+  $('btnCorpGoToRecords').addEventListener('click', () => activateSubtab('corporate', 'records'));
+}
 
 if ($('btnCreateCorpDist')) {
   $('btnCreateCorpDist').addEventListener('click', async () => {
     const btn = $('btnCreateCorpDist');
-    const rows = Array.from(document.querySelectorAll('#corpRecipientRows > .roster-card'));
-    const recipients = rows
+    const recipients = state.corpDraftRecipients
       .map((r, i) => {
-        const name = r.querySelector('.cp-name').value.trim();
-        const email = r.querySelector('.cp-email').value.trim() || `personel${i + 1}@kurum.local`;
+        const name = String(r.employee_name || '').trim();
+        const email = String(r.employee_email || '').trim() || `personel${i + 1}@kurum.local`;
         return {
           employee_name: name,
           employee_email: email,
-          department: r.querySelector('.cp-dept').value.trim() || 'Genel',
-          pc_hostname: r.querySelector('.cp-pc').value.trim() || `PC-${i + 1}`,
-          pc_ip: r.querySelector('.cp-ip').value.trim() || `10.10.1.${20 + i}`,
+          department: String(r.department || 'Genel').trim() || 'Genel',
+          pc_hostname: String(r.pc_hostname || `PC-${i + 1}`).trim() || `PC-${i + 1}`,
+          pc_ip: String(r.pc_ip || `10.10.1.${20 + i}`).trim() || `10.10.1.${20 + i}`,
         };
       })
       .filter((x) => x.employee_name || x.pc_hostname);
@@ -1834,6 +2261,7 @@ if ($('btnCreateCorpDist')) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Dağıtım başarısız');
 
+      if ($('corpSummaryBox')) $('corpSummaryBox').classList.remove('hidden');
       showToast(`${data.recipient_count} farklı PC için takip edilebilir kopya oluşturuldu.`, 'ok');
       refreshCorporateDistributions();
     } catch (err) {

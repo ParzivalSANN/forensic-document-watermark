@@ -91,7 +91,9 @@ All text and UI pairs are verified via `antislop-human/scripts/contrast-check.py
 ## 5. Component Stylings
 
 - **Ledger Cards (`.card`):** `1px solid var(--border)`, `10px` radius, `20px` padding, subtle border shadow only on primary decision cards (`.card-elevated`).
-- **Roster Mini-Cards (`.roster-card`):** Student and Corporate PC input lists render numbered 2-row cards with a `2x2` labeled grid (Name/No + Room/Group or Dept/PC/IP) and a working **Sil** button per row, eliminating squished 90px text boxes.
+- **Page Banners & Quick Guide (`.page-banner`, `#quickGuidePanel`):** Every tab begins with a 1-line Turkish plain-language purpose banner, supported by a toggleable topbar `Nasıl Kullanılır?` quick-orientation drawer with 4 scenario jump cards.
+- **Horizontal Steppers & Sub-Tabs (`.stepper`, `.subtabs`):** Multi-step workflows (`viewer`, `capture`, `exams`, `corporate`, live `analyze` flow) divide work into clear 3-step wizards (`Adım 1 -> Adım 2 -> Adım 3`) and switchable sub-tabs so pages stay focused with zero endless scrolling.
+- **Paginated Draft & Operational Ledgers (`.quick-add-bar`, `.pagination-bar`):** Student (`examDraftStudents`) and PC (`corpDraftRecipients`) preparation lists scale cleanly to 100-1,000+ rows using CSV/Excel import + a 1-line Quick-Add bar + `8` rows/page paginated tables (`Sil` per row), and all operational tables paginate cleanly (`10` rows/page).
 - **Buttons:** Rounded `6px` (`--radius-md`), minimum `40px` height (`44px` on mobile), crisp tactile hover (`1px` surface tint) and active press (`1px` Y-shift).
 - **Collapsible Technical Drawers (`.tech-drawer`):** Isolate deep forensic fields (`log10(LR)`, `PFA`, BCH error counts, engine overrides) behind clear disclosure drawers so non-technical users see clean decisions first.
 

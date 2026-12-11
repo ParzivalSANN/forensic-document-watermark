@@ -161,10 +161,12 @@
     "ui_ledger_redesign": {
       "pytest_passed": 47,
       "contrast_pairs_passed": 19,
-      "html_ids": 160,
-      "js_refs": 146,
+      "html_ids": 206,
+      "js_refs": 174,
       "em_dashes": 0,
-      "funsd_pages_exposed": 50
+      "funsd_pages_exposed": 50,
+      "paginated_tables": 7,
+      "steppers_count": 4
     }
   }
 }
