@@ -3,20 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Belge Sızıntı Takip Sistemi — Görünmez Adli İmza</title>
+  <title>Belge Sızıntı Takip Sistemi | Görünmez Adli İmza</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,600;6..72,700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div class="bg-mesh" aria-hidden="true"></div>
-  <div class="bg-grid" aria-hidden="true"></div>
+  <a class="skip-link" href="#mainWorkspace">Ana içeriğe atla</a>
 
   <header class="topbar">
     <div class="brand">
-      <div class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <div class="brand-seal" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
           <path d="m9 12 2 2 4-4" />
         </svg>
@@ -26,13 +25,18 @@
         <p class="brand-sub">Gizli belgelerin kim tarafından dışarı sızdırıldığını görünmez dijital imza ile saniyeler içinde tespit edin.</p>
       </div>
     </div>
+
     <div class="topbar-right">
-      <select id="roleSelect" aria-label="Kullanıcı Rolü" style="width:auto; padding:6px 10px; font-size:12px; border-radius:999px;">
+      <label for="roleSelect" class="hidden">Kullanıcı Rolü</label>
+      <select id="roleSelect" class="role-select" aria-label="Kullanıcı Rolü">
         <option value="admin">Rol: Yönetici (Tüm Modüller)</option>
         <option value="proctor">Rol: Sınav Gözetmeni</option>
         <option value="analyst">Rol: Adli Bilişim Uzmanı</option>
       </select>
-      <div id="engineStatusPill" class="status-pill">
+      <button id="btnThemeToggle" class="btn btn-sm" type="button" aria-pressed="false" title="Arşiv ve Karanlık Oda teması arasında geçiş yap">
+        Karanlık Oda
+      </button>
+      <div id="engineStatusPill" class="status-pill" aria-live="polite">
         <span class="status-dot"></span>
         <span>Sistem kontrol ediliyor...</span>
       </div>
@@ -41,55 +45,48 @@
 
   <div class="nav-shell">
     <nav class="tabs" role="tablist" aria-label="Ana Modüller">
-      <button class="tab-btn active" data-tab="viewer" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15l2 2 4-4"/></svg>
+      <button class="tab-btn active" data-tab="viewer" type="button" role="tab" aria-selected="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15l2 2 4-4"/></svg>
         <span>1. Belgeye İmza Ekle</span>
       </button>
-      <button class="tab-btn" data-tab="analyze" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <button class="tab-btn" data-tab="analyze" type="button" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <span>2. Sızdıranı Bul</span>
       </button>
-      <button class="tab-btn" data-tab="custody" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>
-        <span>3. Geçmiş &amp; Kayıtlar</span>
+      <button class="tab-btn" data-tab="custody" type="button" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>
+        <span>3. Geçmiş ve Kayıtlar</span>
       </button>
-      <button class="tab-btn" data-tab="capture" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+      <button class="tab-btn" data-tab="capture" type="button" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
         <span>4. Telefon Testi Topla</span>
       </button>
-      <button class="tab-btn" data-tab="academic" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-        <span>5. Başarı &amp; Deneyler</span>
+      <button class="tab-btn" data-tab="academic" type="button" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <span>5. Başarı ve Deneyler</span>
       </button>
-      <button class="tab-btn" data-tab="exams" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+      <button class="tab-btn" data-tab="exams" type="button" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
         <span>6. Sınav Modülü</span>
       </button>
-      <button class="tab-btn" data-tab="corporate" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+      <button class="tab-btn" data-tab="corporate" type="button" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
         <span>7. Kurumsal PC Takip</span>
       </button>
     </nav>
-    <div class="flow-hint" aria-label="Nasıl Çalışır?">
-      <span class="flow-step">1. İmzala</span>
-      <span>→</span>
-      <span class="flow-step">2. Bozulma Testi Yap</span>
-      <span>→</span>
-      <span class="flow-step">3. Sızdıranı Yakala</span>
-    </div>
   </div>
 
-  <main class="workspace">
+  <main id="mainWorkspace" class="workspace">
     <!-- TAB 1: VIEWER & EMBEDDING -->
     <section id="tab-viewer" class="tab-panel active">
       <div class="grid-viewer">
-        <div class="card">
+        <div class="card card-elevated">
           <div class="card-head">
-            <h2>Adım 1 — Belgeye Görünmez İmza Ekle</h2>
-            <span id="viewEngineBadge" class="badge cyan">Hazır</span>
+            <h2>Adım 1: Belgeye Görünmez İmza Ekle</h2>
+            <span id="viewEngineBadge" class="badge seal">Hazır</span>
           </div>
           <p class="card-desc">
-            Belgeyi açan her kullanıcıya özel takip numarası üretilir ve gözle görülmeyen şekilde tüm sayfaya yerleştirilir.
+            Belgeyi açan her kullanıcı için benzersiz bir takip numarası üretilir ve insan gözünün göremediği şekilde sayfaya yerleştirilir.
           </p>
 
           <div class="field">
@@ -103,10 +100,10 @@
           </div>
 
           <div class="field">
-            <label>Veya Kendi Dosyanızı Yükleyin (PNG, JPG, PDF, TXT)</label>
+            <label for="viewCustomFile">Veya Kendi Dosyanızı Yükleyin (PNG, JPG, PDF, TXT)</label>
             <div class="dropzone" id="viewerDropzone">
               <input id="viewCustomFile" type="file" accept=".png,.jpg,.jpeg,.webp,.txt,.md,.pdf" />
-              <div class="dropzone-title" id="viewerDropLabel">Dosya seçmek için tıklayın veya buraya sürükleyin</div>
+              <div class="dropzone-title" id="viewerDropLabel">Dosya seçmek için tıklayın veya sürükleyin</div>
               <div class="dropzone-sub">Seçilmezse yukarıdaki örnek belge kullanılır</div>
             </div>
           </div>
@@ -118,52 +115,52 @@
           <div id="embedMetricsBox" class="metrics-grid hidden">
             <div class="metric-box">
               <span class="metric-label">Gizli Takip Kodu</span>
-              <span id="mSessionId" class="metric-value mono" style="color:var(--cyan);">—</span>
+              <span id="mSessionId" class="metric-value mono">#0</span>
             </div>
             <div class="metric-box">
-              <span class="metric-label">Görünmezlik Kalitesi (PSNR)</span>
-              <span id="mPsnr" class="metric-value">—</span>
+              <span class="metric-label">Görünmezlik Kalitesi</span>
+              <span id="mPsnr" class="metric-value">0 dB</span>
             </div>
             <div class="metric-box">
-              <span class="metric-label">İşlem Hızı</span>
-              <span id="mElapsed" class="metric-value">—</span>
+              <span class="metric-label">İşlem Süresi</span>
+              <span id="mElapsed" class="metric-value">0 ms</span>
             </div>
             <div class="metric-box">
-              <span class="metric-label">Görüntü Benzerliği (SSIM)</span>
-              <span id="mSsim" class="metric-value">—</span>
+              <span class="metric-label">Görüntü Benzerliği</span>
+              <span id="mSsim" class="metric-value">0%</span>
             </div>
           </div>
 
-          <div class="btn-group" style="margin-top:12px;">
-            <button id="btnSendToAnalyzer" class="btn btn-emerald" type="button" style="flex:1;" disabled>
+          <div class="btn-group">
+            <button id="btnSendToAnalyzer" class="btn btn-secondary-solid" type="button" style="flex:1;" disabled>
               Temiz Belgeyi Test Et (2. Sekme)
             </button>
             <button id="btnDownloadWatermarked" class="btn" type="button" disabled>
-              İndir (PNG)
+              PNG İndir
             </button>
           </div>
 
-          <div style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border);">
-            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
-              <strong style="font-size:13px; color:#fff;">Dayanıklılık Testi Simülatörü</strong>
-              <span style="font-size:11px; color:var(--text-muted);">1 tıkla senaryo seç</span>
+          <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border);">
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+              <strong style="font-size:13px;">Dayanıklılık Testi Simülatörü</strong>
+              <span style="font-size:11.5px; color:var(--text-muted);">Tek tıkla senaryo seç</span>
             </div>
             <p class="card-desc" style="margin-bottom:10px;">
-              Sızdıran kişi belgeyi bozsa veya fotoğrafını kötü çekse bile sistem onu bulabiliyor mu deneyin:
+              Sızdıran kişi belgeyi bozsa veya fotoğrafını kötü çekse bile sistem onu bulabiliyor mu test edin:
             </p>
             <input id="attackTypeSelect" type="hidden" value="bad_photo_180" />
             <div class="scenario-grid" id="scenarioCards">
               <button type="button" class="scenario-chip" data-attack="exam_marks">
-                <span class="scenario-chip-title">Kalem &amp; Karalama</span>
+                <span class="scenario-chip-title">Kalem ve Karalama</span>
                 <span class="scenario-chip-sub">Üstü çizilmiş sınav kağıdı</span>
               </button>
               <button type="button" class="scenario-chip active" data-attack="bad_photo_180">
-                <span class="scenario-chip-title">Ters &amp; Kötü Fotoğraf</span>
-                <span class="scenario-chip-sub">180° ters + sararma + bulanık</span>
+                <span class="scenario-chip-title">Ters ve Kötü Fotoğraf</span>
+                <span class="scenario-chip-sub">180° ters + sararma + JPEG</span>
               </button>
               <button type="button" class="scenario-chip" data-attack="whatsapp_compress">
                 <span class="scenario-chip-title">WhatsApp Gönderimi</span>
-                <span class="scenario-chip-sub">Küçültülmüş + ağır sıkıştırma</span>
+                <span class="scenario-chip-sub">Küçültülmüş + sıkıştırılmış</span>
               </button>
               <button type="button" class="scenario-chip" data-attack="crop_50pct_arbitrary">
                 <span class="scenario-chip-title">Yarısı Kırpılmış Sayfa</span>
@@ -178,7 +175,7 @@
                 <span class="scenario-chip-sub">Yapay yumuşatma (Bilateral)</span>
               </button>
               <button type="button" class="scenario-chip" data-attack="print_scan">
-                <span class="scenario-chip-title">Yazdır &amp; Tara</span>
+                <span class="scenario-chip-title">Yazdır ve Tara</span>
                 <span class="scenario-chip-sub">Kağıda basıp tarayıcıdan çekme</span>
               </button>
               <button type="button" class="scenario-chip" data-attack="collusion_2user">
@@ -188,7 +185,7 @@
             </div>
             <div class="btn-group">
               <button id="btnSimulateAttackAndSend" class="btn btn-primary" type="button" style="flex:1;" disabled>
-                Seçili Bozulmayı Uygula ve Sızdıranı Bul →
+                Seçili Bozulmayı Uygula ve Tara
               </button>
               <button id="btnSimulateExamAndSend" class="btn hidden" type="button" disabled>Sınav İşareti</button>
             </div>
@@ -196,15 +193,15 @@
 
           <details class="tech-drawer">
             <summary>
-              <span>Gelişmiş Ayar: Hangi Yapay Zeka Modeli Kullanılsın?</span>
-              <span style="color:var(--text-muted);">Aç ▾</span>
+              <span>Gelişmiş Ayar: Yapay Zeka Motoru Seçimi</span>
+              <span style="color:var(--text-muted);">Aç / Kapat</span>
             </summary>
             <div class="tech-drawer-body">
               <div class="field" style="margin-bottom:0;">
-                <label for="viewEngineSelect">Çıkarım Motoru Seçimi</label>
+                <label for="viewEngineSelect">Çıkarım Motoru</label>
                 <select id="viewEngineSelect">
-                  <option value="auto">Otomatik (Eğitilmiş Yapay Zeka — Önerilen)</option>
-                  <option value="onnx">ONNX Derin Öğrenme Modeli</option>
+                  <option value="auto">Otomatik (Eğitilmiş Yapay Zeka, Önerilen)</option>
+                  <option value="onnx">ONNX Sinir Ağı Modeli</option>
                   <option value="dwt_dct">DWT-DCT Klasik Yöntem (Kıyaslama İçin)</option>
                 </select>
               </div>
@@ -220,10 +217,9 @@
               <button id="btnLayerResidual" class="seg-btn" type="button" disabled>Gizli İmzayı Göster (×20)</button>
             </div>
           </div>
-          <div id="viewerPreviewContainer" class="preview-stage" oncontextmenu="return false;">
+          <div id="viewerPreviewContainer" class="preview-stage reg-frame" oncontextmenu="return false;">
             <div id="viewerPlaceholder" class="placeholder-box">
-              Soldaki <strong>"Görünmez İmza Ekle"</strong> düğmesine bastığınızda imzalı belge burada görünür.<br><br>
-              İnsan gözü hiçbir fark görmez; sağ üstteki <strong>"Gizli İmzayı Göster (×20)"</strong> düğmesiyle algoritmanın sayfanın hangi dokularına iz bıraktığını izleyebilirsiniz.
+              Soldaki <strong>"Görünmez İmza Ekle ve Belgeyi Aç"</strong> düğmesine bastığınızda imzalı sayfa burada görüntülenir. Sağ üstten <strong>"Gizli İmzayı Göster (×20)"</strong> görünümüne geçerek imzanın metin kenarlarına nasıl gizlendiğini inceleyebilirsiniz.
             </div>
             <img id="watermarkedPreviewImg" class="hidden" alt="İmzalı belge önizlemesi" />
           </div>
@@ -231,10 +227,9 @@
       </div>
     </section>
 
-    <!-- TAB 2: FORENSIC ANALYZER & XAI -->
+    <!-- TAB 2: FORENSIC ANALYZER -->
     <section id="tab-analyze" class="tab-panel">
       <div class="grid-analyze">
-        <!-- Left Controls -->
         <div class="card">
           <div class="card-head">
             <h2>1. Şüpheli Fotoğrafı Yükle</h2>
@@ -244,11 +239,11 @@
           </p>
 
           <div class="field">
-            <label>Şüpheli Belge Fotoğrafı</label>
+            <label for="suspectFileInput">Şüpheli Belge Fotoğrafı</label>
             <div class="dropzone" id="analyzeDropzone">
               <input id="suspectFileInput" type="file" accept="image/*" />
-              <div class="dropzone-title" id="analyzeDropLabel">Fotoğraf seçin veya sürükleyip bırakın</div>
-              <div class="dropzone-sub">1. sekmeden tek tıkla aktarırsanız otomatik dolar</div>
+              <div class="dropzone-title" id="analyzeDropLabel">Fotoğraf seçin veya sürükleyin</div>
+              <div class="dropzone-sub">1. sekmeden aktarırsanız otomatik yüklenir</div>
             </div>
           </div>
 
@@ -257,11 +252,11 @@
             <input id="analystId" type="text" value="adli.uzman@kurum.local" />
           </div>
 
-          <button id="btnRunForensic" class="btn btn-primary" type="button" style="width:100%; padding:11px 16px;" disabled>
+          <button id="btnRunForensic" class="btn btn-primary" type="button" style="width:100%;" disabled>
             Belgeyi Tara ve Sızdıranı Bul
           </button>
 
-          <div class="btn-group" style="margin-top:10px;">
+          <div class="btn-group">
             <button id="btnAutoCorners" class="btn btn-sm" type="button" style="flex:1;" disabled>Köşeleri Otomatik Bul</button>
             <button id="btnResetCorners" class="btn btn-sm" type="button" style="flex:1;" disabled>Tam Kareye Al</button>
           </div>
@@ -269,9 +264,9 @@
           <div class="loupe-wrap">
             <canvas id="loupeCanvas" width="96" height="96"></canvas>
             <div>
-              <div style="font-weight:700; font-size:12px; color:#fff;">Hassas Köşe Büyüteci</div>
-              <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">
-                Kağıdın kenarları yamuksa tuvaldeki 4 renkli noktayı tutup kağıdın köşelerine çekin.
+              <div style="font-weight:700; font-size:12.5px;">Hassas Köşe Büyüteci</div>
+              <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
+                Kağıdın kenarları yamuksa tuvaldeki 4 noktayı tutup kağıdın köşelerine çekin.
               </div>
             </div>
           </div>
@@ -279,7 +274,7 @@
           <details class="tech-drawer">
             <summary>
               <span>Gelişmiş Tarama Seçenekleri</span>
-              <span style="color:var(--text-muted);">Aç ▾</span>
+              <span style="color:var(--text-muted);">Aç / Kapat</span>
             </summary>
             <div class="tech-drawer-body">
               <div class="field">
@@ -290,90 +285,84 @@
                   <option value="dwt_dct">DWT-DCT Klasik Yöntem</option>
                 </select>
               </div>
-              <label class="check-row">
+              <label class="check-row" for="phaseSearchChk">
                 <input id="phaseSearchChk" type="checkbox" checked />
                 <span>Kesilmiş sayfalarda kayma telafisi yap</span>
               </label>
-              <label class="check-row" style="margin-bottom:0;">
+              <label class="check-row" for="deepScanChk" style="margin-bottom:0;">
                 <input id="deepScanChk" type="checkbox" checked />
-                <span>Ters/yan dönmüş ve eğik çekimleri otomatik düzelt</span>
+                <span>Ters, yan dönmüş ve eğik çekimleri otomatik düzelt</span>
               </label>
             </div>
           </details>
         </div>
 
-        <!-- Center Corner Canvas -->
         <div class="card">
           <div class="card-head">
-            <h2>2. İncelenen Görüntü &amp; Köşe Seçimi</h2>
+            <h2>2. İncelenen Görüntü ve Köşe Seçimi</h2>
             <span id="cornerStatusPill" class="badge">Görsel bekleniyor</span>
           </div>
-          <div class="canvas-frame">
-            <div id="canvasPlaceholder" class="placeholder-box">
-              İlk sekmeden <strong>"Saldırıyı Uygula ve Sızdıranı Bul"</strong> ile belge gönderin veya soldan şüpheli bir fotoğraf yükleyin.
+          <div class="canvas-frame reg-frame">
+            <div id="canvasPlaceholder" class="placeholder-box placeholder-dark">
+              İlk sekmeden <strong>"Seçili Bozulmayı Uygula ve Tara"</strong> ile görsel aktarın veya soldan fotoğraf yükleyin.
             </div>
             <canvas id="cornerCanvas" class="hidden"></canvas>
-            <div id="scanOverlay" class="scan-overlay">
+            <div id="scanOverlay" class="scan-overlay" aria-live="polite">
               <div class="scan-beam"></div>
               <div class="scan-label">Görünmez imza blokları taranıyor ve düzeltiliyor...</div>
             </div>
           </div>
         </div>
 
-        <!-- Right Forensic Verdict & XAI -->
-        <div class="card">
+        <div class="card card-elevated">
           <div class="card-head">
             <h2>3. Tespit Sonucu</h2>
             <span id="verdictBadge" class="badge">Bekliyor</span>
           </div>
 
           <div id="forensicEmpty" class="placeholder-box">
-            Tarama başlatıldığında <strong>belgeyi kimin sızdırdığı</strong>, güven yüzdesi ve resmi adli rapor burada tek bakışta gösterilir.
+            Tarama başlatıldığında <strong>belgeyi kimin sızdırdığı</strong>, güven yüzdesi ve yazdırılabilir adli rapor burada tek bakışta gösterilir.
           </div>
 
           <div id="forensicResultPanel" class="hidden">
-            <!-- Hero Verdict Banner with Animated SVG Confidence Ring -->
             <div id="verdictHero" class="verdict-hero ok">
               <div class="ring-wrap">
-                <svg viewBox="0 0 74 74">
+                <svg viewBox="0 0 74 74" aria-hidden="true">
                   <circle class="ring-bg" cx="37" cy="37" r="30"></circle>
                   <circle id="resRingFg" class="ring-fg" cx="37" cy="37" r="30"></circle>
                 </svg>
                 <div id="resRingText" class="ring-num">0%</div>
               </div>
               <div class="verdict-text">
-                <h3 id="resHeroTitle">—</h3>
-                <p id="resHeroSub">—</p>
+                <h3 id="resHeroTitle">Bekliyor</h3>
+                <p id="resHeroSub">Sonuç bekleniyor.</p>
               </div>
             </div>
 
-            <!-- Suspect Identity Card -->
             <div id="suspectCard" class="suspect-card">
               <div class="suspect-kicker">Eşleşen Kullanıcı / Kaynak</div>
-              <div id="resSuspectUser" class="suspect-name">—</div>
-              <div id="resSuspectMeta" class="suspect-meta">—</div>
+              <div id="resSuspectUser" class="suspect-name">Yok</div>
+              <div id="resSuspectMeta" class="suspect-meta">Henüz analiz yapılmadı.</div>
             </div>
 
-            <!-- Plain-Language 3 Status Pills -->
             <div class="simple-pills">
               <div class="simple-pill-row">
                 <span>Belge Durumu</span>
-                <span id="resSimpleCondition" class="badge">—</span>
+                <span id="resSimpleCondition" class="badge">Bekliyor</span>
               </div>
               <div class="simple-pill-row">
                 <span>Çift Kişi Hilesi Kontrolü</span>
-                <span id="resSimpleCollusion" class="badge">—</span>
+                <span id="resSimpleCollusion" class="badge">Bekliyor</span>
               </div>
               <div class="simple-pill-row">
                 <span>Adli Kanıt Ağırlığı</span>
-                <span id="resSimpleStrength" class="badge cyan">—</span>
+                <span id="resSimpleStrength" class="badge seal">Bekliyor</span>
               </div>
             </div>
 
-            <!-- Rectified / XAI Heatmap View -->
             <div style="margin-top:12px;">
               <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
-                <span style="font-size:12px; font-weight:700; color:#fff;">Sayfa Blok Haritası</span>
+                <span style="font-size:12.5px; font-weight:700;">Sayfa Blok Haritası</span>
                 <div class="segmented">
                   <button id="btnShowTileOverlay" class="seg-btn active" type="button">Okunan Kutular</button>
                   <button id="btnShowXaiHeatmap" class="seg-btn" type="button">Güven Isı Haritası</button>
@@ -390,40 +379,39 @@
               <a id="btnOpenReportJson" class="btn" href="#" target="_blank" rel="noopener">Delil JSON</a>
             </div>
 
-            <!-- Collapsible Technical / Academic Details for Jury & Professor -->
             <details class="tech-drawer">
               <summary>
                 <span>Teknik ve Akademik Detayları Göster (Uzman / Hoca Görünümü)</span>
-                <span style="color:var(--cyan);">Aç ▾</span>
+                <span style="color:var(--accent-ink);">Aç / Kapat</span>
               </summary>
               <div class="tech-drawer-body">
                 <div class="result-row">
                   <span class="k">Delil SHA-256 Özeti</span>
-                  <span id="resSha256" class="v mono" style="font-size:10.5px;">—</span>
+                  <span id="resSha256" class="v mono" style="font-size:11px;">Yok</span>
                 </div>
                 <div class="result-row">
                   <span class="k">Takip / Oturum ID</span>
-                  <span id="resSessionId" class="v mono">—</span>
+                  <span id="resSessionId" class="v mono">Yok</span>
                 </div>
                 <div class="result-row">
-                  <span class="k">CRC-16 &amp; BCH Hata Düzeltme</span>
-                  <span id="resCrcBch" class="v">—</span>
+                  <span class="k">CRC-16 ve BCH Hata Düzeltme</span>
+                  <span id="resCrcBch" class="v">Yok</span>
                 </div>
                 <div class="result-row">
                   <span class="k">Okunan Blok Uzlaşısı</span>
-                  <span id="resTiles" class="v mono">—</span>
+                  <span id="resTiles" class="v mono">0 / 0</span>
                 </div>
                 <div class="result-row">
                   <span class="k">ENFSI Olabilirlik Oranı (LR)</span>
-                  <span id="resEnfsiTech" class="v mono">—</span>
+                  <span id="resEnfsiTech" class="v mono">Yok</span>
                 </div>
                 <div class="result-row">
                   <span class="k">Rastlantısal Hata (PFA)</span>
-                  <span id="resPfa" class="v mono">—</span>
+                  <span id="resPfa" class="v mono">Yok</span>
                 </div>
                 <div class="result-row">
-                  <span class="k">Tarama Geçişi &amp; Çekim Kalitesi</span>
-                  <span id="resScanTech" class="v mono">—</span>
+                  <span class="k">Tarama Geçişi ve Çekim Kalitesi</span>
+                  <span id="resScanTech" class="v mono">Yok</span>
                 </div>
               </div>
             </details>
@@ -451,7 +439,7 @@
         </div>
         <div class="card">
           <span class="metric-label">Delil Bütünlüğü</span>
-          <span class="metric-value" style="color:var(--cyan);">SHA-256 Mühürlü</span>
+          <span class="metric-value" style="color:var(--accent-ink);">SHA-256 Mühürlü</span>
         </div>
       </div>
 
@@ -459,8 +447,9 @@
         <div class="card">
           <div class="card-head">
             <h2>Adli İnceleme Geçmişi (Delil Zinciri)</h2>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <input id="custodySearchInput" type="text" placeholder="Dosya, karar veya uzman ara..." style="width:190px; padding:6px 10px;" />
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <label for="custodySearchInput" class="hidden">Vaka ara</label>
+              <input id="custodySearchInput" type="text" placeholder="Dosya, karar veya uzman ara..." style="width:200px;" />
               <button id="btnRefreshLogs" class="btn btn-sm" type="button">Yenile</button>
             </div>
           </div>
@@ -511,10 +500,10 @@
         <div class="stack-16">
           <div class="card">
             <div class="card-head">
-              <h2>Adım 1 — Ekranda Test Belgesi Aç</h2>
+              <h2>Adım 1: Ekranda Test Belgesi Aç</h2>
             </div>
             <p class="card-desc">
-              Gerçek telefon kamerası testi (H3 hedefi) için belgeyi monitörde açıp farklı uzaklık ve açılardan telefonla fotoğrafını çekin.
+              Gerçek telefon kamerası testi (H3 hedefi) için belgeyi monitörde açıp farklı uzaklık ve açılardan fotoğrafını çekin.
             </p>
             <div class="field">
               <label for="captureDocSelect">Örnek Belge</label>
@@ -535,11 +524,11 @@
 
           <div class="card">
             <div class="card-head">
-              <h2>Adım 2 — Telefon Fotoğrafını Kaydet</h2>
+              <h2>Adım 2: Telefon Fotoğrafını Kaydet</h2>
               <span id="h3DeviceStatus" class="badge ok">Denetleniyor</span>
             </div>
             <p class="card-desc">
-              Veri sızıntısı olmaması için eğitimde çektiğiniz telefon ile test telefonunu farklı adlandırın (örn. <code>phone_A</code> eğitim, <code>phone_B</code> test).
+              Veri sızıntısı olmaması için eğitimde çektiğiniz telefon ile test telefonunu ayrı adlandırın (örneğin <code>phone_A</code> eğitim, <code>phone_B</code> test).
             </p>
 
             <div class="field">
@@ -591,7 +580,7 @@
               </div>
             </div>
 
-            <button id="btnSaveH3Capture" class="btn btn-emerald" type="button" style="width:100%;">
+            <button id="btnSaveH3Capture" class="btn btn-secondary-solid" type="button" style="width:100%;">
               Fotoğrafı Saha Veri Setine Ekle
             </button>
             <div id="h3SaveFeedback" class="hidden" style="margin-top:10px;"></div>
@@ -602,12 +591,12 @@
           <div class="card">
             <div class="card-head">
               <h2>Gerçek Fotoğraf Hedefi (H3 İlerlemesi)</h2>
-              <span id="h3ProgressText" class="badge cyan mono">0 / 300 çekim</span>
+              <span id="h3ProgressText" class="badge seal mono">0 / 300 çekim</span>
             </div>
             <div class="progress-track"><div id="h3ProgressBar" class="progress-fill"></div></div>
             <div id="h3SplitSummary" class="card-desc" style="margin-bottom:12px;">Henüz telefon fotoğrafı yüklenmedi.</div>
 
-            <div class="preview-stage" style="min-height:320px;">
+            <div class="preview-stage reg-frame" style="min-height:320px;">
               <div id="capturePlaceholder" class="placeholder-box">
                 Soldan <strong>"Monitör Çekim Sayfasını Oluştur"</strong> düğmesine bastığınızda köşeleri işaretli hedef sayfa burada tam boy açılır.
               </div>
@@ -650,19 +639,19 @@
         <div class="metrics-grid-4" style="margin-bottom:0;">
           <div class="metric-box">
             <span class="metric-label">İstatistiksel Üstünlük (McNemar)</span>
-            <span id="acMcNemar" class="metric-value" style="color:var(--ok);">—</span>
+            <span id="acMcNemar" class="metric-value" style="color:var(--ok);">Yükleniyor...</span>
           </div>
           <div class="metric-box">
             <span class="metric-label">Bit Doğruluğu Farkı (Wilcoxon)</span>
-            <span id="acWilcoxon" class="metric-value" style="color:var(--cyan);">—</span>
+            <span id="acWilcoxon" class="metric-value" style="color:var(--accent-ink);">Yükleniyor...</span>
           </div>
           <div class="metric-box">
             <span class="metric-label">Temiz Belgelerde Yanlış Alarm</span>
-            <span id="acOodFpr" class="metric-value">—</span>
+            <span id="acOodFpr" class="metric-value">Yükleniyor...</span>
           </div>
           <div class="metric-box">
             <span class="metric-label">Gerçekçi Sınıflandırıcı (5-Sınıf / Hard-OOD)</span>
-            <span id="acBestMeta" class="metric-value">—</span>
+            <span id="acBestMeta" class="metric-value">Yükleniyor...</span>
           </div>
         </div>
       </div>
@@ -670,16 +659,16 @@
       <div class="grid-2-equal">
         <div class="card">
           <div class="card-head">
-            <h2>Saldırı Altında Kurtarma Başarısı (Görsel Karşılaştırma)</h2>
+            <h2>Saldırı Altında Kurtarma Başarısı</h2>
           </div>
           <p class="card-desc">
-            Aynı 10 belgeye uygulanan saldırılarda <strong>Yapay Zeka (yeşil/mavi)</strong> ve <strong>Klasik Yöntem (gri)</strong> başarı yüzdeleri:
+            Aynı 10 belgeye uygulanan saldırılarda <strong>Yapay Zeka (yeşil)</strong> ve <strong>Klasik Yöntem (gri)</strong> başarı yüzdeleri:
           </p>
           <div id="acAttackBars"></div>
           <details class="tech-drawer">
             <summary>
               <span>Ham Sayısal Saldırı Tablosunu Göster</span>
-              <span>Aç ▾</span>
+              <span>Aç / Kapat</span>
             </summary>
             <div class="tech-drawer-body" style="padding:0;">
               <div class="table-wrap">
@@ -702,7 +691,7 @@
 
         <div class="card">
           <div class="card-head">
-            <h2>Akademik Sınıflandırma &amp; Gizlilik Testleri</h2>
+            <h2>Akademik Sınıflandırma ve Gizlilik Testleri</h2>
           </div>
           <p class="card-desc">
             Not: Basit ikili (var/yok) testte 1. aşama BCH+CRC sinyali temizden keskin ayrıldığı için F1 skoru ~1.00 doygunluğuna ulaşır. Modeller arasındaki gerçekçi farkı gösteren <strong>5-sınıflı müdahale ayrımı</strong> ve <strong>görülmemiş zor Hard-OOD</strong> sonuçları aşağıdadır:
@@ -744,10 +733,10 @@
         <div class="card">
           <div class="card-head">
             <h2>Öğrenci Bazlı Sınav Kağıdı Hazırla</h2>
-            <span class="badge cyan">Okul / Fakülte</span>
+            <span class="badge seal">Okul / Fakülte</span>
           </div>
           <p class="card-desc">
-            Her öğrenciye özel görünmez dijital imzalı PDF kitapçık üretir. Sınav sonrası sızdırılan veya karalanmış fotoğraf yüklendiğinde hangi öğrencinin kağıdı olduğu doğrudan tespit edilir.
+            Her öğrenciye özel görünmez dijital imzalı PDF kitapçık üretir. Sızdırılan veya karalanmış sınav fotoğrafı yüklendiğinde hangi öğrencinin kağıdı olduğu doğrudan tespit edilir.
           </p>
 
           <div class="field-row-2">
@@ -766,15 +755,15 @@
             <input id="examFileInput" type="file" accept=".png,.jpg,.jpeg,.pdf,.txt" />
           </div>
 
-          <label class="check-row">
+          <label class="check-row" for="examVisibleBannerChk">
             <input id="examVisibleBannerChk" type="checkbox" />
-            <span>Sayfa üstüne görünür öğrenci numarası/ad bandı da bas</span>
+            <span>Sayfa üstüne görünür öğrenci numarası ve adı da bas</span>
           </label>
 
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin:10px 0 6px; flex-wrap:wrap;">
-            <strong style="font-size:12.5px; color:#fff;">Öğrenci Listesi</strong>
+            <strong style="font-size:12.5px;">Öğrenci Listesi</strong>
             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-              <label class="btn btn-sm" style="cursor:pointer;">
+              <label class="btn btn-sm" for="examRosterFile">
                 <span>CSV / Excel Yükle</span>
                 <input id="examRosterFile" type="file" accept=".csv,.xlsx,.xlsm" style="display:none;" />
               </label>
@@ -789,7 +778,7 @@
           </button>
 
           <div id="examBatchSummary" class="hidden" style="margin-top:12px;">
-            <a id="btnDownloadExamZip" class="btn btn-emerald" style="width:100%;" href="#">
+            <a id="btnDownloadExamZip" class="btn btn-secondary-solid" style="width:100%;" href="#">
               Tüm Öğrenci Kitapçıklarını İndir (.ZIP)
             </a>
           </div>
@@ -801,7 +790,7 @@
             <button id="btnRefreshExams" class="btn btn-sm" type="button">Yenile</button>
           </div>
           <p class="card-desc">
-            Herhangi bir öğrencinin satırından <strong>"Karala &amp; Bul →"</strong> düğmesine basarak gerçek sınav kağıdı sızıntı testini 1 tıkla deneyebilirsiniz.
+            Herhangi bir öğrencinin satırından <strong>"Karala ve Bul"</strong> düğmesine basarak gerçek sınav kağıdı sızıntı testini tek tıkla deneyebilirsiniz.
           </p>
           <div class="table-wrap">
             <table>
@@ -810,7 +799,7 @@
                   <th>Öğrenci No</th>
                   <th>Ad Soyad</th>
                   <th>Salon / Grup</th>
-                  <th>Sınav</th>
+                  <th>Ders</th>
                   <th>Takip No</th>
                   <th>Canlı Test</th>
                 </tr>
@@ -827,11 +816,11 @@
       <div class="grid-viewer">
         <div class="card">
           <div class="card-head">
-            <h2>Kurumsal Dosya &amp; PC Dağıtımı</h2>
-            <span class="badge cyan">Kurum / Şirket</span>
+            <h2>Kurumsal Dosya ve PC Dağıtımı</h2>
+            <span class="badge seal">Kurum / Şirket</span>
           </div>
           <p class="card-desc">
-            Gizli belgeyi kurum içindeki bilgisayarlara (PC) ayrı görünmez imzalarla dağıtır; hangi kopyanın hangi PC tarafından ne zaman indirildiğini ve sızdırıldığını takip eder.
+            Gizli belgeyi kurum içindeki bilgisayarlara (PC) ayrı görünmez imzalarla dağıtır; hangi kopyanın hangi PC tarafından indirildiğini ve sızdırıldığını takip eder.
           </p>
 
           <div class="field">
@@ -847,8 +836,8 @@
             <div class="field">
               <label for="corpClassification">Gizlilik Sınıfı</label>
               <select id="corpClassification">
-                <option value="GİZLİ — HİZMETE ÖZEL">GİZLİ — HİZMETE ÖZEL</option>
-                <option value="ÇOK GİZLİ — KURUM İÇİ">ÇOK GİZLİ — KURUM İÇİ</option>
+                <option value="GİZLİ / HİZMETE ÖZEL">GİZLİ / HİZMETE ÖZEL</option>
+                <option value="ÇOK GİZLİ / KURUM İÇİ">ÇOK GİZLİ / KURUM İÇİ</option>
                 <option value="YÖNETİM KURULU ÖZEL">YÖNETİM KURULU ÖZEL</option>
               </select>
             </div>
@@ -860,9 +849,9 @@
           </div>
 
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin:10px 0 6px; flex-wrap:wrap;">
-            <strong style="font-size:12.5px; color:#fff;">Hedef Personel ve Bilgisayarlar (PC)</strong>
+            <strong style="font-size:12.5px;">Hedef Personel ve Bilgisayarlar (PC)</strong>
             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-              <label class="btn btn-sm" style="cursor:pointer;">
+              <label class="btn btn-sm" for="corpRosterFile">
                 <span>CSV / Excel Yükle</span>
                 <input id="corpRosterFile" type="file" accept=".csv,.xlsx,.xlsm" style="display:none;" />
               </label>
@@ -882,7 +871,8 @@
           <div class="card-head">
             <h2>Dosya Hangi PC'lere Gitti? (Canlı İzleme Tablosu)</h2>
             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-              <input id="corpSearchInput" type="text" placeholder="Personel, birim veya PC ara..." style="width:170px; padding:5px 10px;" />
+              <label for="corpSearchInput" class="hidden">PC veya personel ara</label>
+              <input id="corpSearchInput" type="text" placeholder="Personel, birim veya PC ara..." style="width:180px;" />
               <a href="/api/corporate/audit-export?format=csv" class="btn btn-sm" download="kurumsal_pc_denetim_raporu.csv">Denetim CSV</a>
               <a href="/api/corporate/audit-export?format=html" class="btn btn-sm btn-primary" target="_blank" rel="noopener">Yönetici Raporu</a>
               <button id="btnRefreshCorp" class="btn btn-sm" type="button">Güncelle</button>
@@ -903,18 +893,18 @@
             </div>
             <div class="metric-box">
               <span class="metric-label">Toplam İndirme</span>
-              <span id="corpKpiTotalDl" class="metric-value" style="color:var(--cyan);">0</span>
+              <span id="corpKpiTotalDl" class="metric-value">0</span>
             </div>
           </div>
           <p class="card-desc">
-            İndirme bağlantısına basıldığında cihazın IP ve indirme sayısı kaydedilir. <strong>"WhatsApp/Sızdır →"</strong> ile kopyanın kurum içi sızıntı tespitini test edebilirsiniz.
+            İndirme bağlantısına basıldığında cihazın IP ve indirme sayısı kaydedilir. <strong>"WhatsApp Testi"</strong> ile kurum içi sızıntı tespitini deneyebilirsiniz.
           </p>
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Personel &amp; Departman</th>
-                  <th>Hedef PC &amp; IP</th>
+                  <th>Personel ve Departman</th>
+                  <th>Hedef PC ve IP</th>
                   <th>Belge / Gizlilik</th>
                   <th>Durum</th>
                   <th>İndirme</th>

@@ -180,6 +180,11 @@ flowchart LR
   - **`service.py` & `app.py`:** Türkçe/İngilizce başlık eşlemeli CSV (`utf-8-sig`/`cp1254`, `,`/`;`) ve `.xlsx` (`openpyxl`) okuyucuları (`/api/exams/parse-roster`, `/api/exams/template-csv`, `/api/corporate/parse-roster`, `/api/corporate/template-csv`) ile adli vakalarla çapraz eşleşen Kurumsal PC Denetim Raporu (`/api/corporate/audit-export?format=csv|html`) eklendi.
   - **`index.html` & `app.js`:** Üst çubuğa **Rol Seçici** (`Yönetici`, `Sınav Gözetmeni`, `Adli Bilişim Uzmanı`), Sınav ve Kurumsal PC sekmelerine CSV/Excel toplu liste yükleme + şablon indirme, Kurumsal PC sekmesine 4'lü KPI bandı + arama + CSV/HTML Yönetici Denetim Raporu indirme butonları eklendi.
   - Verified **`47 / 47` tests passing (`pytest -v`)** including `tests/test_roster_and_audit_export.py`.
+- [x] **Step 16 — `antislop-ai` v4.1.0 Küresel Kurulum & Tam UI/UX Zanaatkârlık Yenilemesi**
+  - Installed all 7 `antislop-ai` v4.1.0 skill packs (`antislop`, `antislop-code`, `antislop-copywriting`, `antislop-human`, `antislop-layoutmobile`, `antislop-pixel`, `antislop-ui`) into `C:\Users\berka\.gemini\config\skills\`.
+  - Authored [DESIGN.md](file:///c:/Users/berka/OneDrive/Masaüstü/Fligran%20Tespit/DESIGN.md) (`ENERGY 2 / RHYTHM 2 / MOTION 2`): Editorial Archival Dossier Paper light default (`#F4F1EA` / `#FDFCF9`, `#A61C14` vermilion seal accent, `Newsreader` + `IBM Plex Sans` + `IBM Plex Mono`) + Darkroom toggle (`#121418` / `#1B1E24`, `#F06458`), registration crop-mark identity motif, and written R-31 rationale for every design choice.
+  - Verified all Light/Dark text & UI border contrast pairs via `antislop-human/contrast-check.py` (`>= 5.30:1` normal text, `>= 3.51:1` borders), eliminated all AI slop patterns (`0` em-dashes, `0` gradients, `0` decorative arrows, `1` `backdrop-filter` laser overlay only, `prefers-reduced-motion` guard, `:focus-visible`, skip link, 3-state responsive reflow).
+  - Verified **`47 / 47` tests passing (`pytest -v`)**, `node --check app.js`, and HTML-JS DOM accessibility contract (`146` IDs, `0` missing, `0` unlabeled controls). Note: live `chrome_devtools` browser automation could not connect (`DevToolsActivePort` ENOENT because Chrome remote debugging was disabled), so visual desktop/mobile inspection stays open for user verification at `http://127.0.0.1:8000`.
 
 ## 5. Pending Next Milestones
 

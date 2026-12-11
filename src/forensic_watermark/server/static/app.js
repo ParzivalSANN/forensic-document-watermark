@@ -2,12 +2,18 @@ const CORNER_LABELS = ['Sol-Üst', 'Sağ-Üst', 'Sağ-Alt', 'Sol-Alt'];
 
 const ATTACK_LABELS_TR = {
   bilateral_denoise: 'Silme Filtresi (Bilateral)',
-  median_denoise_3x3: 'Medyan Filtre (3×3)',
-  median_denoise_5x5: 'Medyan Filtre (5×5)',
+  median_denoise_3x3: 'Medyan Filtre (3x3)',
+  median_denoise_5x5: 'Medyan Filtre (5x5)',
   nlm_denoise: 'NLM Gürültü Temizleme',
   otsu_binarization: '1-Bit Fotokopi (Otsu Sınırı)',
-  print_scan_simulation: 'Yazdır & Tara (1.2° + JPEG)',
+  print_scan_simulation: 'Yazdır ve Tara (1.2° + JPEG)',
   collusion_2user_average: '2 Kişi Ortalama Hilesi',
+};
+
+const ROLE_TABS = {
+  admin: ['viewer', 'analyze', 'custody', 'capture', 'academic', 'exams', 'corporate'],
+  proctor: ['exams', 'analyze', 'custody'],
+  analyst: ['analyze', 'custody', 'academic', 'viewer'],
 };
 
 const state = {
@@ -16,13 +22,13 @@ const state = {
   lastAnalyzeLayer: 'overlay',
   lastAnalyzeResult: null,
   custodyCache: { custody: [], access: [] },
+  corpRecordsCache: [],
   suspectImage: null,
   suspectBlob: null,
   suspectFilename: 'suspect.png',
   corners: [],
   dragIndex: -1,
   academicLoaded: false,
-  h3Loaded: false,
 };
 
 function $(id) {
@@ -30,8 +36,7 @@ function $(id) {
 }
 
 function escapeHtml(text) {
-  const s = String(text ?? '');
-  return s
+  return String(text ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -48,20 +53,51 @@ function showToast(msg, kind = 'info') {
   stack.appendChild(el);
   setTimeout(() => {
     el.style.opacity = '0';
-    el.style.transform = 'translateY(8px)';
-    el.style.transition = 'all 0.2s ease';
+    el.style.transform = 'translateY(6px)';
+    el.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
     setTimeout(() => el.remove(), 220);
   }, 3600);
 }
 
-/* ---------------------------------------------------------
- * TAB NAVIGATION
- * --------------------------------------------------------- */
+// Theme switcher: Light archival paper default, Darkroom inspection optional (R-21, R-34)
+function applyTheme(theme) {
+  const isDark = theme === 'dark';
+  document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+  const btn = $('btnThemeToggle');
+  if (btn) {
+    btn.textContent = isDark ? 'Arşiv Gündüz' : 'Karanlık Oda';
+    btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+  }
+  try {
+    localStorage.setItem('fw_theme', isDark ? 'dark' : 'light');
+  } catch (_) {}
+}
+
+applyTheme((() => {
+  try {
+    return localStorage.getItem('fw_theme') || 'light';
+  } catch (_) {
+    return 'light';
+  }
+})());
+
+if ($('btnThemeToggle')) {
+  $('btnThemeToggle').addEventListener('click', () => {
+    const cur = document.documentElement.getAttribute('data-theme');
+    applyTheme(cur === 'dark' ? 'light' : 'dark');
+  });
+}
+
+// Navigation tabs with ARIA selection sync
 document.querySelectorAll('.tab-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach((b) => {
+      b.classList.remove('active');
+      b.setAttribute('aria-selected', 'false');
+    });
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
     btn.classList.add('active');
+    btn.setAttribute('aria-selected', 'true');
     const target = btn.dataset.tab;
     $(`tab-${target}`).classList.add('active');
     if (target === 'custody') refreshLogs();
@@ -72,9 +108,21 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
   });
 });
 
-/* ---------------------------------------------------------
- * DRAG & DROP FILE ZONES + SCENARIO CHIPS
- * --------------------------------------------------------- */
+if ($('roleSelect')) {
+  $('roleSelect').addEventListener('change', (e) => {
+    const allowed = ROLE_TABS[e.target.value] || ROLE_TABS.admin;
+    let firstVisibleBtn = null;
+    let activeStillVisible = false;
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      const ok = allowed.includes(btn.dataset.tab);
+      btn.classList.toggle('hidden', !ok);
+      if (ok && !firstVisibleBtn) firstVisibleBtn = btn;
+      if (ok && btn.classList.contains('active')) activeStillVisible = true;
+    });
+    if (!activeStillVisible && firstVisibleBtn) firstVisibleBtn.click();
+  });
+}
+
 function wireDropzone(zoneId, inputId, labelId) {
   const zone = $(zoneId);
   const input = $(inputId);
@@ -107,9 +155,6 @@ document.querySelectorAll('.scenario-chip').forEach((chip) => {
   });
 });
 
-/* ---------------------------------------------------------
- * INITIALIZATION
- * --------------------------------------------------------- */
 async function init() {
   try {
     const [healthRes, docsRes] = await Promise.all([
@@ -124,8 +169,8 @@ async function init() {
     const activeEngine = health.active_auto_engine || 'onnx';
     const label = onnxOk ? 'Yapay Zeka Aktif' : 'Klasik Mod';
     pill.innerHTML = `
-      <span class="status-dot ${onnxOk ? '' : 'warn'}"></span>
-      <span>Sistem Hazır · <strong>${escapeHtml(label)}</strong> <span style="opacity:0.65;">(${escapeHtml(activeEngine)})</span></span>
+      <span class="status-dot ${onnxOk ? '' : 'warn'}" aria-hidden="true"></span>
+      <span>Sistem Hazır · <strong>${escapeHtml(label)}</strong> (${escapeHtml(activeEngine)})</span>
     `;
 
     const docs = docsPayload.documents || [];
@@ -136,19 +181,16 @@ async function init() {
       docs.forEach((doc) => {
         const opt = document.createElement('option');
         opt.value = doc.document_id;
-        opt.textContent = `${doc.title}`;
+        opt.textContent = doc.title;
         sel.appendChild(opt);
       });
     }
   } catch (err) {
-    $('engineStatusPill').innerHTML = `<span class="status-dot warn"></span><span>Bağlantı Sorunu: ${escapeHtml(err.message)}</span>`;
+    $('engineStatusPill').innerHTML = `<span class="status-dot warn" aria-hidden="true"></span><span>Bağlantı Sorunu: ${escapeHtml(err.message)}</span>`;
   }
   refreshLogs();
 }
 
-/* ---------------------------------------------------------
- * TAB 1: VIEWER & EMBEDDING + ATTACK SIMULATOR
- * --------------------------------------------------------- */
 function renderViewerImage() {
   if (!state.lastEmbedResult) return;
   const img = $('watermarkedPreviewImg');
@@ -194,8 +236,8 @@ $('btnCreateSession').addEventListener('click', async () => {
     $('viewEngineBadge').textContent = data.engine_used === 'onnx' ? 'Yapay Zeka İmzaladı' : 'Klasik İmzaladı';
     $('mSessionId').textContent = `#${data.session_id}`;
     $('mElapsed').textContent = `${Math.round(data.embed_metrics.elapsed_ms)} ms`;
-    $('mPsnr').textContent = `${data.embed_metrics.psnr_db} dB (Çok Temiz)`;
-    $('mSsim').textContent = `%${(data.embed_metrics.ssim * 100).toFixed(2)} Benzer`;
+    $('mPsnr').textContent = `${data.embed_metrics.psnr_db} dB`;
+    $('mSsim').textContent = `%${(data.embed_metrics.ssim * 100).toFixed(2)}`;
     $('embedMetricsBox').classList.remove('hidden');
 
     $('viewerPlaceholder').classList.add('hidden');
@@ -260,7 +302,7 @@ async function runAttackAndSend(attackType, triggerBtn, busyLabel, readyLabel) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || 'Senaryo uygulanamadı');
 
-    showToast('Bozulma uygulandı — otomatik sızıntı taraması başlatılıyor...', 'info');
+    showToast('Bozulma uygulandı, otomatik sızıntı taraması başlatılıyor.', 'info');
     await transferToAnalyzerAndAutoRun(
       data.attacked_image_b64,
       `oturum_${state.lastEmbedResult.session_id}_${data.attack_type}.png`,
@@ -276,16 +318,13 @@ async function runAttackAndSend(attackType, triggerBtn, busyLabel, readyLabel) {
 
 $('btnSimulateAttackAndSend').addEventListener('click', () => {
   const atk = $('attackTypeSelect').value || 'bad_photo_180';
-  runAttackAndSend(atk, $('btnSimulateAttackAndSend'), 'Bozulma uygulanıyor...', 'Seçili Bozulmayı Uygula ve Sızdıranı Bul →');
+  runAttackAndSend(atk, $('btnSimulateAttackAndSend'), 'Bozulma uygulanıyor...', 'Seçili Bozulmayı Uygula ve Tara');
 });
 
 $('btnSimulateExamAndSend').addEventListener('click', () => {
   runAttackAndSend('exam_marks', $('btnSimulateExamAndSend'), 'İşaretleniyor...', 'Sınav İşareti');
 });
 
-/* ---------------------------------------------------------
- * TAB 2: FORENSIC ANALYZER
- * --------------------------------------------------------- */
 function loadSuspectBlob(blob, filename) {
   return new Promise((resolve) => {
     state.suspectBlob = blob;
@@ -371,8 +410,8 @@ function drawCornerCanvas(hoverPt = null) {
   const lw = Math.max(2, Math.round(canvas.width / 320));
 
   ctx.save();
-  ctx.strokeStyle = '#38bdf8';
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+  ctx.strokeStyle = '#A61C14';
+  ctx.fillStyle = 'rgba(166, 28, 20, 0.08)';
   ctx.lineWidth = lw;
   ctx.beginPath();
   ctx.moveTo(state.corners[0][0], state.corners[0][1]);
@@ -382,18 +421,18 @@ function drawCornerCanvas(hoverPt = null) {
   ctx.stroke();
 
   const r = Math.max(10, Math.round(canvas.width / 75));
-  const colors = ['#f43f5e', '#38bdf8', '#10b981', '#f59e0b'];
+  const colors = ['#A61C14', '#141923', '#0D5E42', '#8F4A00'];
   state.corners.forEach(([x, y], idx) => {
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fillStyle = colors[idx];
     ctx.fill();
     ctx.lineWidth = Math.max(2, lw);
-    ctx.strokeStyle = '#ffffff';
+    ctx.strokeStyle = '#FFFFFF';
     ctx.stroke();
 
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `700 ${Math.max(12, r)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `700 ${Math.max(12, r)}px "IBM Plex Sans", sans-serif`;
     ctx.fillText(CORNER_LABELS[idx], x + r + 5, y + 4);
   });
   ctx.restore();
@@ -409,7 +448,7 @@ function updateLoupe(ix, iy) {
   const patch = 40;
   ctx.clearRect(0, 0, loupe.width, loupe.height);
   ctx.drawImage(img, Math.max(0, ix - patch / 2), Math.max(0, iy - patch / 2), patch, patch, 0, 0, loupe.width, loupe.height);
-  ctx.strokeStyle = '#38bdf8';
+  ctx.strokeStyle = '#F06458';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(loupe.width / 2, 0);
@@ -508,7 +547,7 @@ async function runForensicAnalysis() {
     const okMatch = data.decode_result.verdict !== 'NO_WATERMARK_DETECTED';
     showToast(
       okMatch
-        ? `Tespit başarılı! Takip kodu #${data.decode_result.session_id} kurtarıldı.`
+        ? `Tespit başarılı. Takip kodu #${data.decode_result.session_id} kurtarıldı.`
         : 'Gizli imza tespit edilemedi.',
       okMatch ? 'ok' : 'err'
     );
@@ -549,7 +588,7 @@ function renderForensicResults(data) {
   hero.className = 'verdict-hero';
   badge.className = 'badge';
 
-  const circ = 2 * Math.PI * 30; // ~188.5
+  const circ = 2 * Math.PI * 30;
   const score = Math.min(100, Math.max(0, Math.round(dec.confidence_score)));
   ringFg.style.strokeDashoffset = String(circ * (1 - score / 100));
   $('resRingText').textContent = `%${score}`;
@@ -558,26 +597,25 @@ function renderForensicResults(data) {
     hero.classList.add('ok');
     badge.classList.add('ok');
     badge.textContent = 'Kesin Eşleşme';
-    ringFg.style.stroke = '#10b981';
-    $('resHeroTitle').textContent = 'EŞLEŞME BULUNDU';
+    ringFg.style.stroke = '#0D5E42';
+    $('resHeroTitle').textContent = 'Eşleşme Bulundu';
     $('resHeroSub').textContent = 'Gizli dijital imza sağlam şekilde okundu ve sızdıran oturum doğrulandı.';
   } else if (isProbable) {
     hero.classList.add('warn');
     badge.classList.add('warn');
     badge.textContent = 'Olası Eşleşme';
-    ringFg.style.stroke = '#f59e0b';
-    $('resHeroTitle').textContent = 'OLASI EŞLEŞME';
+    ringFg.style.stroke = '#8F4A00';
+    $('resHeroTitle').textContent = 'Olası Eşleşme';
     $('resHeroSub').textContent = 'Kısıtlı sayıda blokta gizli imza okundu; doğrulama sağlandı.';
   } else {
     hero.classList.add('danger');
     badge.classList.add('danger');
     badge.textContent = 'İmza Yok';
-    ringFg.style.stroke = '#f43f5e';
-    $('resHeroTitle').textContent = 'GİZLİ İMZA BULUNAMADI';
-    $('resHeroSub').textContent = 'Belge hiç imzalanmamış olabilir ya da geri dönülmez biçimde bozulmuş (ör. 1-bit fotokopi / 2 kişi karıştırma).';
+    ringFg.style.stroke = '#991B1B';
+    $('resHeroTitle').textContent = 'Gizli İmza Bulunamadı';
+    $('resHeroSub').textContent = 'Belge imzalanmamış olabilir veya geri dönülmez biçimde bozulmuş (örneğin 1-bit fotokopi / 2 kişi birleştirme).';
   }
 
-  // Suspect Identity Card (Enriched Exam / Corporate PC / Standard Attribution)
   const attr = data.attribution || null;
   const matched = data.matched_access_log;
   const sCard = $('suspectCard');
@@ -586,15 +624,15 @@ function renderForensicResults(data) {
     sCard.className = 'suspect-card';
     $('resSuspectUser').textContent = `${er.student_name} (${er.student_no})`;
     $('resSuspectMeta').innerHTML =
-      `<span class="badge ok" style="margin-bottom:4px;">SINAV SIZINTISI TESPİTİ</span><br>` +
+      `<span class="badge ok" style="margin-bottom:4px;">Sınav Sızıntısı Tespiti</span><br>` +
       `Ders / Sınav: <strong>${escapeHtml(er.exam_title)} (${escapeHtml(er.course_code)})</strong><br>` +
       `Salon / Kitapçık: <strong>${escapeHtml(er.exam_room)} · Grup ${escapeHtml(er.booklet_group)}</strong> · Takip No: <span class="mono">#${dec.session_id}</span>`;
   } else if (attr && attr.type === 'CORPORATE' && attr.corporate_record) {
     const cr = attr.corporate_record;
     sCard.className = 'suspect-card';
-    $('resSuspectUser').textContent = `${cr.employee_name} — ${cr.pc_hostname}`;
+    $('resSuspectUser').textContent = `${cr.employee_name} (${cr.pc_hostname})`;
     $('resSuspectMeta').innerHTML =
-      `<span class="badge cyan" style="margin-bottom:4px;">KURUMSAL PC SIZINTISI</span><br>` +
+      `<span class="badge seal" style="margin-bottom:4px;">Kurumsal PC Sızıntısı</span><br>` +
       `Departman: <strong>${escapeHtml(cr.department)}</strong> · IP: <span class="mono">${escapeHtml(cr.pc_ip)}</span><br>` +
       `Belge: ${escapeHtml(cr.document_title)} · İndirme: <strong>${cr.download_count} kez</strong> · Takip No: <span class="mono">#${dec.session_id}</span>`;
   } else if (matched) {
@@ -611,7 +649,6 @@ function renderForensicResults(data) {
     $('resSuspectMeta').textContent = 'Geçerli bir gizli oturum imzası çıkarılamadı.';
   }
 
-  // Plain-Turkish 3 Status Pills
   const mod = data.modification_report || {};
   const condInfo = humanConditionLabel(mod.document_condition);
   const cEl = $('resSimpleCondition');
@@ -636,21 +673,19 @@ function renderForensicResults(data) {
   strEl.className = isDefinite ? 'badge ok' : isProbable ? 'badge warn' : 'badge';
   strEl.textContent = isDefinite ? 'Çok Güçlü Kanıt' : isProbable ? 'Destekleyici Kanıt' : 'Kanıt Oluşmadı';
 
-  // Expert Details Drawer
   $('resSha256').textContent = cust.evidence_sha256;
   $('resSessionId').textContent = dec.session_id !== null ? `#${dec.session_id}` : 'Yok';
   $('resCrcBch').textContent = `CRC-16: ${dec.crc_valid ? 'Geçerli' : 'Geçersiz'} | BCH Düzeltilen: ${dec.bch_errors_corrected} bit`;
   $('resTiles').textContent = `${dec.tiles_valid_consensus} / ${dec.tiles_total} blok`;
-  $('resEnfsiTech').textContent = `log10(LR) = ${lr.log10_lr ?? 0} (${lr.verbal_scale_tr ?? '—'})`;
+  $('resEnfsiTech').textContent = `log10(LR) = ${lr.log10_lr ?? 0} (${lr.verbal_scale_tr ?? 'Yok'})`;
   $('resPfa').textContent = Number(dec.theoretical_pfa).toExponential(2);
   const cq = data.capture_quality || {};
-  $('resScanTech').textContent = `${data.scan_pass_used || 'pass0'} · Kalite: ${cq.overall_scan_grade || '—'} · ${Math.round(dec.elapsed_ms)} ms`;
+  $('resScanTech').textContent = `${data.scan_pass_used || 'pass0'} · Kalite: ${cq.overall_scan_grade || 'Bilinmiyor'} · ${Math.round(dec.elapsed_ms)} ms`;
 
   $('btnOpenReportHtml').href = `/api/custody/${encodeURIComponent(cust.case_id)}/report`;
   $('btnOpenReportJson').href = `/api/custody/${encodeURIComponent(cust.case_id)}/report?format=json`;
   $('resLegalNotice').textContent = data.legal_notice;
 
-  // Draw rectified overlay canvas
   const rImg = new Image();
   rImg.onload = () => {
     const cv = $('rectifiedOverlayCanvas');
@@ -663,14 +698,14 @@ function renderForensicResults(data) {
       const tw = td.w || 256;
       const th = td.h || 256;
       const isOk = Boolean(td.valid || td.crc_ok);
-      ctx.strokeStyle = isOk ? 'rgba(16, 185, 129, 0.9)' : 'rgba(244, 63, 94, 0.55)';
+      ctx.strokeStyle = isOk ? 'rgba(13, 94, 66, 0.92)' : 'rgba(153, 27, 27, 0.55)';
       ctx.lineWidth = 3;
       ctx.strokeRect(td.x, td.y, tw, th);
       if (isOk && td.session_id !== null) {
-        ctx.fillStyle = 'rgba(16, 185, 129, 0.9)';
+        ctx.fillStyle = 'rgba(13, 94, 66, 0.92)';
         ctx.fillRect(td.x + 4, td.y + 4, 102, 24);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '700 12px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '600 12px "IBM Plex Mono", monospace';
         ctx.fillText(`#${td.session_id}`, td.x + 10, td.y + 20);
       }
     });
@@ -679,9 +714,6 @@ function renderForensicResults(data) {
   rImg.src = `data:image/png;base64,${data.rectified_image_b64}`;
 }
 
-/* ---------------------------------------------------------
- * TAB 3: CUSTODY & ACCESS LOGS
- * --------------------------------------------------------- */
 function renderCustodyTables() {
   const q = ($('custodySearchInput').value || '').trim().toLowerCase();
   const cases = state.custodyCache.custody.filter((c) => {
@@ -704,10 +736,10 @@ function renderCustodyTables() {
         <td class="mono">${escapeHtml(c.case_id)}</td>
         <td class="mono" style="font-size:11.5px;">${escapeHtml(c.analyzed_at_utc.slice(0, 19))}Z</td>
         <td>${escapeHtml(c.evidence_filename)}</td>
-        <td class="mono">${c.recovered_session_id ? `#${c.recovered_session_id}` : '—'}</td>
+        <td class="mono">${c.recovered_session_id ? `#${c.recovered_session_id}` : 'Yok'}</td>
         <td><span class="badge ${cls}">${label}</span></td>
         <td class="mono">%${Math.round(c.confidence_score)}</td>
-        <td><a href="/api/custody/${encodeURIComponent(c.case_id)}/report" target="_blank" rel="noopener" style="color:var(--cyan);">Rapor</a></td>
+        <td><a href="/api/custody/${encodeURIComponent(c.case_id)}/report" target="_blank" rel="noopener">Rapor</a></td>
       `;
       tbodyC.appendChild(tr);
     });
@@ -726,7 +758,7 @@ function renderCustodyTables() {
         <td>${escapeHtml(l.user_id)}</td>
         <td>${escapeHtml(l.document_title)}</td>
         <td class="mono" style="font-size:11.5px;">${escapeHtml(l.created_at_utc.slice(0, 19))}Z</td>
-        <td><span class="badge cyan">${escapeHtml(l.engine_used)}</span></td>
+        <td><span class="badge seal">${escapeHtml(l.engine_used)}</span></td>
         <td class="mono">${l.embed_psnr_db} dB</td>
       `;
       tbodyA.appendChild(tr);
@@ -759,9 +791,6 @@ async function refreshLogs() {
 $('btnRefreshLogs').addEventListener('click', refreshLogs);
 $('custodySearchInput').addEventListener('input', renderCustodyTables);
 
-/* ---------------------------------------------------------
- * TAB 4: H3 REAL CAPTURE HELPER
- * --------------------------------------------------------- */
 $('btnGenerateCapturePage').addEventListener('click', async () => {
   const fd = new FormData();
   fd.append('document_id', $('captureDocSelect').value || '');
@@ -795,17 +824,17 @@ function renderH3Manifest(data) {
   const devBadge = $('h3DeviceStatus');
   if (data.device_disjoint_ok) {
     devBadge.className = 'badge ok';
-    devBadge.textContent = 'Telefonlar Ayrı (Sızıntısız ✓)';
+    devBadge.textContent = 'Telefonlar Ayrı (Sızıntısız)';
   } else {
     devBadge.className = 'badge danger';
-    devBadge.textContent = 'Aynı Telefon Hem Eğitim Hem Testte!';
+    devBadge.textContent = 'Aynı Telefon Çakışması';
   }
 
-  const trDevs = (data.train_devices || []).join(', ') || '—';
-  const teDevs = (data.test_devices || []).join(', ') || '—';
+  const trDevs = (data.train_devices || []).join(', ') || 'Yok';
+  const teDevs = (data.test_devices || []).join(', ') || 'Yok';
   $('h3SplitSummary').innerHTML =
     `Eğitim grubu: <strong>${data.train_count || 0}</strong> (${escapeHtml(trDevs)}) · Test grubu: <strong>${data.test_count || 0}</strong> (${escapeHtml(teDevs)})` +
-    (data.leakage_warning ? `<br><span style="color:#fb7185;">Uyarı: ${escapeHtml(data.leakage_warning)}</span>` : '');
+    (data.leakage_warning ? `<br><span style="color:var(--danger);">Uyarı: ${escapeHtml(data.leakage_warning)}</span>` : '');
 
   const tbody = $('h3RecentTableBody');
   tbody.innerHTML = '';
@@ -871,7 +900,7 @@ $('btnSaveH3Capture').addEventListener('click', async () => {
     renderH3Manifest(data);
     fb.className = data.device_disjoint_ok ? 'badge ok' : 'badge warn';
     fb.textContent = data.device_disjoint_ok
-      ? `Kaydedildi! Toplam ${data.total_captures} / 300 çekim.`
+      ? `Kaydedildi. Toplam ${data.total_captures} / 300 çekim.`
       : `Kaydedildi fakat telefon uyarısı: ${data.leakage_warning}`;
     fb.classList.remove('hidden');
     showToast('Fotoğraf H3 veri setine eklendi.', 'ok');
@@ -883,9 +912,6 @@ $('btnSaveH3Capture').addEventListener('click', async () => {
   }
 });
 
-/* ---------------------------------------------------------
- * TAB 5: ACADEMIC BENCHMARKS
- * --------------------------------------------------------- */
 async function refreshAcademicSummary() {
   try {
     const res = await fetch('/api/academic/summary');
@@ -936,7 +962,6 @@ async function refreshAcademicSummary() {
       ? `${bestMultiName} (5-Sınıf F1=${bestMultiF1.toFixed(3)} · Hard-OOD SVM=${bestSvmOod.toFixed(2)})`
       : 'Veri yok';
 
-    // Animated Visual Comparison Bars + Raw Table
     const barsWrap = $('acAttackBars');
     const advBody = $('acAdversarialBody');
     barsWrap.innerHTML = '';
@@ -944,9 +969,7 @@ async function refreshAcademicSummary() {
 
     const onnxAtk = (adv.attacks_by_engine && adv.attacks_by_engine.onnx) || {};
     const dwtAtk = (adv.attacks_by_engine && adv.attacks_by_engine.dwt_dct) || {};
-    const atkNames = Object.keys(onnxAtk);
-
-    atkNames.forEach((name) => {
+    Object.keys(onnxAtk).forEach((name) => {
       const o = onnxAtk[name] || {};
       const d = dwtAtk[name] || {};
       const oRecVal = o.recovery_rate !== undefined ? o.recovery_rate : (o.either_colluder_recovered_rate || 0);
@@ -982,7 +1005,6 @@ async function refreshAcademicSummary() {
       advBody.appendChild(tr);
     });
 
-    // Steganalysis Table
     const stegBody = $('acStegBody');
     stegBody.innerHTML = '';
     const steg = adv.steganalysis_resistance || {};
@@ -999,14 +1021,13 @@ async function refreshAcademicSummary() {
       });
     });
 
-    // Meta-Verifier Table (Realistic 5-Class + Hard-OOD + Pixel-Only Breakdown)
     const metaBody = $('acMetaBody');
     metaBody.innerHTML = '';
     metaEntries.forEach(([mName, m]) => {
-      const mcAcc = m.multiclass_accuracy !== undefined ? `%${(Number(m.multiclass_accuracy) * 100).toFixed(1)}` : '—';
-      const mcF1 = m.multiclass_f1_macro !== undefined ? Number(m.multiclass_f1_macro).toFixed(4) : '—';
-      const oodF1 = noEccOod[mName] ? Number(noEccOod[mName].hard_ood_f1).toFixed(4) : '—';
-      const pxF1 = pixOnly[mName] ? Number(pixOnly[mName].indist_f1).toFixed(4) : '—';
+      const mcAcc = m.multiclass_accuracy !== undefined ? `%${(Number(m.multiclass_accuracy) * 100).toFixed(1)}` : 'Yok';
+      const mcF1 = m.multiclass_f1_macro !== undefined ? Number(m.multiclass_f1_macro).toFixed(4) : 'Yok';
+      const oodF1 = noEccOod[mName] ? Number(noEccOod[mName].hard_ood_f1).toFixed(4) : 'Yok';
+      const pxF1 = pixOnly[mName] ? Number(pixOnly[mName].indist_f1).toFixed(4) : 'Yok';
       const tr = document.createElement('tr');
       tr.innerHTML = `
         <td>${escapeHtml(mName)}</td>
@@ -1027,9 +1048,6 @@ $('btnRefreshAcademic').addEventListener('click', () => {
   refreshAcademicSummary();
 });
 
-/* ---------------------------------------------------------
- * TAB 6: EXAM DISTRIBUTION MODULE
- * --------------------------------------------------------- */
 const DEFAULT_EXAM_STUDENTS = [
   { student_no: '220104011', student_name: 'Zeynep Kaya', exam_room: 'Amfi B2', booklet_group: 'A' },
   { student_no: '220104024', student_name: 'Emre Demir', exam_room: 'Amfi B2', booklet_group: 'B' },
@@ -1041,14 +1059,12 @@ function appendExamStudentRow(st = { student_no: '', student_name: '', exam_room
   const wrap = $('examStudentRows');
   if (!wrap) return;
   const row = document.createElement('div');
-  row.className = 'field-row-3';
+  row.className = 'roster-row';
   row.innerHTML = `
-    <input type="text" class="ex-no" value="${escapeHtml(st.student_no)}" placeholder="Öğrenci No" />
-    <input type="text" class="ex-name" value="${escapeHtml(st.student_name)}" placeholder="Ad Soyad" />
-    <div style="display:flex; gap:4px;">
-      <input type="text" class="ex-room" value="${escapeHtml(st.exam_room)}" placeholder="Salon" style="flex:1;" />
-      <input type="text" class="ex-grp" value="${escapeHtml(st.booklet_group)}" placeholder="Grp" style="width:44px; text-align:center;" />
-    </div>
+    <input type="text" class="ex-no" value="${escapeHtml(st.student_no)}" placeholder="Öğrenci No" aria-label="Öğrenci No" />
+    <input type="text" class="ex-name" value="${escapeHtml(st.student_name)}" placeholder="Ad Soyad" aria-label="Öğrenci Adı" />
+    <input type="text" class="ex-room" value="${escapeHtml(st.exam_room)}" placeholder="Salon" aria-label="Sınav Salonu" />
+    <input type="text" class="ex-grp" value="${escapeHtml(st.booklet_group)}" placeholder="Grup" aria-label="Kitapçık Grubu" />
   `;
   wrap.appendChild(row);
 }
@@ -1085,24 +1101,20 @@ async function leakDistributionCopyAndAnalyze(sessionId, attackType) {
     const copyRes = await fetch(`/api/distributions/copy/${sessionId}`);
     if (!copyRes.ok) throw new Error('Saklı kopya dosyası bulunamadı.');
     const copyData = await copyRes.json();
-    await runAttackWithImageB64(copyData.image_b64, sessionId, attackType);
+    const cleanBlob = await (await fetch(`data:image/png;base64,${copyData.image_b64}`)).blob();
+    const fd = new FormData();
+    fd.append('file', cleanBlob, `dist_${sessionId}.png`);
+    fd.append('attack_type', attackType);
+    fd.append('engine', 'auto');
+    fd.append('seed', String(Math.floor(Math.random() * 9000) + 1));
+
+    const res = await fetch('/api/demo/simulate-attack', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Saldırı uygulanamadı');
+    await transferToAnalyzerAndAutoRun(data.attacked_image_b64, `sizinti_${sessionId}_${attackType}.png`, true);
   } catch (err) {
     showToast(`Test hatası: ${err.message}`, 'err');
   }
-}
-
-async function runAttackWithImageB64(imgB64, sessionId, attackType) {
-  const cleanBlob = await (await fetch(`data:image/png;base64,${imgB64}`)).blob();
-  const fd = new FormData();
-  fd.append('file', cleanBlob, `dist_${sessionId}.png`);
-  fd.append('attack_type', attackType);
-  fd.append('engine', 'auto');
-  fd.append('seed', String(Math.floor(Math.random() * 9000) + 1));
-
-  const res = await fetch('/api/demo/simulate-attack', { method: 'POST', body: fd });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.detail || 'Saldırı uygulanamadı');
-  await transferToAnalyzerAndAutoRun(data.attacked_image_b64, `sizinti_${sessionId}_${attackType}.png`, true);
 }
 
 async function refreshExamDistributions() {
@@ -1122,10 +1134,10 @@ async function refreshExamDistributions() {
       tr.innerHTML = `
         <td class="mono">${escapeHtml(r.student_no)}</td>
         <td><strong>${escapeHtml(r.student_name)}</strong></td>
-        <td>${escapeHtml(r.exam_room)} · <span class="badge cyan">Grup ${escapeHtml(r.booklet_group)}</span></td>
+        <td>${escapeHtml(r.exam_room)} · <span class="badge seal">Grup ${escapeHtml(r.booklet_group)}</span></td>
         <td>${escapeHtml(r.course_code)}</td>
         <td class="mono">#${r.session_id}</td>
-        <td><button class="btn btn-sm btn-emerald ex-leak-btn" data-sid="${r.session_id}" type="button">Karala &amp; Bul →</button></td>
+        <td><button class="btn btn-sm btn-secondary-solid ex-leak-btn" data-sid="${r.session_id}" type="button">Karala ve Bul</button></td>
       `;
       tbody.appendChild(tr);
     });
@@ -1174,7 +1186,7 @@ if ($('btnCreateExamBatch')) {
 
       $('btnDownloadExamZip').href = data.zip_download_url;
       $('examBatchSummary').classList.remove('hidden');
-      showToast(`${data.student_count} öğrenciye özel sınav kitapçığı üretildi!`, 'ok');
+      showToast(`${data.student_count} öğrenciye özel sınav kitapçığı üretildi.`, 'ok');
       refreshExamDistributions();
     } catch (err) {
       showToast(`Hata: ${err.message}`, 'err');
@@ -1185,9 +1197,6 @@ if ($('btnCreateExamBatch')) {
   });
 }
 
-/* ---------------------------------------------------------
- * TAB 7: CORPORATE FILE & PC TRACKING MODULE
- * --------------------------------------------------------- */
 const DEFAULT_CORP_RECIPIENTS = [
   { employee_name: 'Ahmet Yılmaz', employee_email: 'ahmet.yilmaz@kurum.local', department: 'Finans', pc_hostname: 'FIN-PC-014', pc_ip: '10.10.2.14' },
   { employee_name: 'Merve Çelik', employee_email: 'merve.celik@kurum.local', department: 'Hukuk', pc_hostname: 'HUKUK-NB-007', pc_ip: '10.10.4.7' },
@@ -1199,15 +1208,12 @@ function appendCorpRecipientRow(rc = { employee_name: '', employee_email: '', de
   const wrap = $('corpRecipientRows');
   if (!wrap) return;
   const row = document.createElement('div');
-  row.className = 'field-row-2';
-  row.style.marginBottom = '4px';
+  row.className = 'roster-row';
   row.innerHTML = `
-    <input type="text" class="cp-name" value="${escapeHtml(rc.employee_name)}" placeholder="Ad Soyad" />
-    <div style="display:flex; gap:4px;">
-      <input type="text" class="cp-dept" value="${escapeHtml(rc.department)}" placeholder="Birim" style="flex:1;" />
-      <input type="text" class="cp-pc" value="${escapeHtml(rc.pc_hostname)}" placeholder="PC Adı" style="flex:1;" />
-      <input type="text" class="cp-ip" value="${escapeHtml(rc.pc_ip)}" placeholder="IP" style="width:92px;" />
-    </div>
+    <input type="text" class="cp-name" value="${escapeHtml(rc.employee_name)}" placeholder="Ad Soyad" aria-label="Personel Adı" />
+    <input type="text" class="cp-dept" value="${escapeHtml(rc.department)}" placeholder="Birim" aria-label="Departman" />
+    <input type="text" class="cp-pc" value="${escapeHtml(rc.pc_hostname)}" placeholder="PC Adı" aria-label="Bilgisayar Adı" />
+    <input type="text" class="cp-ip" value="${escapeHtml(rc.pc_ip)}" placeholder="IP" aria-label="IP Adresi" />
     <input type="hidden" class="cp-email" value="${escapeHtml(rc.employee_email)}" />
   `;
   wrap.appendChild(row);
@@ -1230,7 +1236,7 @@ if ($('corpRosterFile')) {
       if (!res.ok) throw new Error(data.detail || 'Personel/PC listesi okunamadı');
       $('corpRecipientRows').innerHTML = '';
       (data.recipients || []).forEach(appendCorpRecipientRow);
-      showToast(`${data.count} personel/PC listeden yüklendi.`, 'ok');
+      showToast(`${data.count} personel / PC listeden yüklendi.`, 'ok');
     } catch (err) {
       showToast(`Liste hatası: ${err.message}`, 'err');
     } finally {
@@ -1239,13 +1245,11 @@ if ($('corpRosterFile')) {
   });
 }
 
-let corpRecordsCache = [];
-
 function renderCorporateTable() {
   const q = (($('corpSearchInput') && $('corpSearchInput').value) || '').trim().toLowerCase();
   const tbody = $('corpRecordsBody');
   if (!tbody) return;
-  const records = corpRecordsCache.filter((r) => {
+  const records = state.corpRecordsCache.filter((r) => {
     if (!q) return true;
     return `${r.employee_name} ${r.department} ${r.pc_hostname} ${r.pc_ip} ${r.document_title}`.toLowerCase().includes(q);
   });
@@ -1261,15 +1265,15 @@ function renderCorporateTable() {
       : `<span class="badge warn">Bekliyor</span>`;
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td><strong>${escapeHtml(r.employee_name)}</strong><br><span style="color:var(--text-muted);font-size:11px;">${escapeHtml(r.department)}</span></td>
-      <td class="mono"><strong>${escapeHtml(r.pc_hostname)}</strong><br><span style="color:var(--text-muted);font-size:11px;">${escapeHtml(r.pc_ip)}</span></td>
+      <td><strong>${escapeHtml(r.employee_name)}</strong><br><span style="color:var(--text-muted);font-size:11.5px;">${escapeHtml(r.department)}</span></td>
+      <td class="mono"><strong>${escapeHtml(r.pc_hostname)}</strong><br><span style="color:var(--text-muted);font-size:11.5px;">${escapeHtml(r.pc_ip)}</span></td>
       <td>${escapeHtml(r.document_title)}<br><span class="badge" style="margin-top:2px;">${escapeHtml(r.classification)}</span></td>
       <td>${statusBadge}</td>
       <td>
         <a href="/api/corporate/download/${encodeURIComponent(r.download_token)}?fmt=pdf" class="btn btn-sm cp-dl-link" target="_blank" rel="noopener">PDF İndir</a>
       </td>
       <td>
-        <button class="btn btn-sm btn-emerald cp-leak-btn" data-sid="${r.session_id}" type="button">WhatsApp/Sızdır →</button>
+        <button class="btn btn-sm btn-secondary-solid cp-leak-btn" data-sid="${r.session_id}" type="button">WhatsApp Testi</button>
       </td>
     `;
     tbody.appendChild(tr);
@@ -1290,10 +1294,10 @@ async function refreshCorporateDistributions() {
   try {
     const res = await fetch('/api/corporate/distributions');
     const data = await res.json();
-    corpRecordsCache = data.records || [];
-    const total = corpRecordsCache.length;
-    const dlPcs = corpRecordsCache.filter((r) => r.status === 'DOWNLOADED').length;
-    const totalDl = corpRecordsCache.reduce((acc, r) => acc + Number(r.download_count || 0), 0);
+    state.corpRecordsCache = data.records || [];
+    const total = state.corpRecordsCache.length;
+    const dlPcs = state.corpRecordsCache.filter((r) => r.status === 'DOWNLOADED').length;
+    const totalDl = state.corpRecordsCache.reduce((acc, r) => acc + Number(r.download_count || 0), 0);
     if ($('corpKpiTotal')) $('corpKpiTotal').textContent = String(total);
     if ($('corpKpiDownloaded')) $('corpKpiDownloaded').textContent = String(dlPcs);
     if ($('corpKpiPending')) $('corpKpiPending').textContent = String(total - dlPcs);
@@ -1325,7 +1329,7 @@ if ($('btnCreateCorpDist')) {
       .filter((x) => x.employee_name || x.pc_hostname);
 
     if (!recipients.length) {
-      showToast('En az 1 personel/PC girin.', 'err');
+      showToast('En az 1 personel veya PC girin.', 'err');
       return;
     }
     btn.disabled = true;
@@ -1333,7 +1337,7 @@ if ($('btnCreateCorpDist')) {
     try {
       const fd = new FormData();
       fd.append('document_title', $('corpDocTitle').value || 'Kurumsal Belge');
-      fd.append('classification', $('corpClassification').value || 'GİZLİ');
+      fd.append('classification', $('corpClassification').value || 'GİZLİ / HİZMETE ÖZEL');
       fd.append('document_id', $('corpDocSelect').value || '');
       fd.append('recipients_json', JSON.stringify(recipients));
       fd.append('engine', 'auto');
@@ -1344,7 +1348,7 @@ if ($('btnCreateCorpDist')) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Dağıtım başarısız');
 
-      showToast(`${data.recipient_count} farklı PC için takip edilebilir kopya oluşturuldu!`, 'ok');
+      showToast(`${data.recipient_count} farklı PC için takip edilebilir kopya oluşturuldu.`, 'ok');
       refreshCorporateDistributions();
     } catch (err) {
       showToast(`Hata: ${err.message}`, 'err');
@@ -1352,27 +1356,6 @@ if ($('btnCreateCorpDist')) {
       btn.disabled = false;
       btn.textContent = "Her PC'ye Özel İmzalı Kopya Oluştur";
     }
-  });
-}
-
-const ROLE_TABS = {
-  admin: ['viewer', 'analyze', 'custody', 'capture', 'academic', 'exams', 'corporate'],
-  proctor: ['exams', 'analyze', 'custody'],
-  analyst: ['analyze', 'custody', 'academic', 'viewer'],
-};
-
-if ($('roleSelect')) {
-  $('roleSelect').addEventListener('change', (e) => {
-    const allowed = ROLE_TABS[e.target.value] || ROLE_TABS.admin;
-    let firstVisibleBtn = null;
-    let activeStillVisible = false;
-    document.querySelectorAll('.tab-btn').forEach((btn) => {
-      const ok = allowed.includes(btn.dataset.tab);
-      btn.classList.toggle('hidden', !ok);
-      if (ok && !firstVisibleBtn) firstVisibleBtn = btn;
-      if (ok && btn.classList.contains('active')) activeStillVisible = true;
-    });
-    if (!activeStillVisible && firstVisibleBtn) firstVisibleBtn.click();
   });
 }
 
