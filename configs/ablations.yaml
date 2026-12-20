@@ -64,3 +64,12 @@ presets:
     use_tiling: true
     use_gan: true
     use_srm: true
+
+  multi_domain:
+    arch: "doc_residual"
+    enable_moire: true
+    use_perceptual: true
+    bg_mask: 40.0
+    use_ecc: true
+    use_tiling: true
+    multi_domain: true

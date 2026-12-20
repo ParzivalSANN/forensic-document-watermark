@@ -480,3 +480,51 @@ def adaptive_deep_scan(
 
     pass0.elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
     return pass0, "all_passes_exhausted", quality
+
+
+def sift_align_to_reference(
+    suspect_rgb: np.ndarray,
+    reference_rgb: np.ndarray,
+    min_inliers: int = 25,
+    max_features: int = 3500,
+) -> tuple[np.ndarray, int] | None:
+    """Align a phone photo (even partially cropped/taskbar-occluded) to a known document template via SIFT+RANSAC."""
+    if suspect_rgb.ndim != 3 or reference_rgb.ndim != 3:
+        return None
+    try:
+        sift = cv2.SIFT_create(nfeatures=max_features)
+    except Exception:
+        return None
+
+    gray_s = cv2.cvtColor(suspect_rgb, cv2.COLOR_RGB2GRAY)
+    gray_r = cv2.cvtColor(reference_rgb, cv2.COLOR_RGB2GRAY)
+    kp1, des1 = sift.detectAndCompute(gray_s, None)
+    kp2, des2 = sift.detectAndCompute(gray_r, None)
+    if des1 is None or des2 is None or len(kp1) < min_inliers or len(kp2) < min_inliers:
+        return None
+
+    bf = cv2.BFMatcher(cv2.NORM_L2)
+    raw_matches = bf.knnMatch(des1, des2, k=2)
+    good = [m for pair in raw_matches if len(pair) == 2 for m, n in [pair] if m.distance < 0.72 * n.distance]
+    if len(good) < min_inliers:
+        return None
+
+    src_pts = np.float32([kp1[m.queryIdx].pt for m in good]).reshape(-1, 1, 2)
+    dst_pts = np.float32([kp2[m.trainIdx].pt for m in good]).reshape(-1, 1, 2)
+    H, mask = cv2.findHomography(src_pts, dst_pts, cv2.RANSAC, 4.0)
+    if H is None or mask is None:
+        return None
+    inliers = int(mask.sum())
+    if inliers < min_inliers:
+        return None
+
+    rh, rw = reference_rgb.shape[:2]
+    aligned = cv2.warpPerspective(
+        suspect_rgb,
+        H,
+        (rw, rh),
+        flags=cv2.INTER_CUBIC,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=(244, 244, 244),
+    )
+    return aligned, inliers

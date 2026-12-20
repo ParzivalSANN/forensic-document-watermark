@@ -1116,6 +1116,7 @@
                   <input id="examRosterFile" type="file" accept=".csv,.xlsx,.xlsm" class="hidden" />
                 </label>
                 <a href="/api/exams/template-csv" class="btn btn-sm" download="ogrenci_listesi_sablon.csv">Şablon CSV İndir</a>
+                <button id="btnAlternateExamGroups" class="btn btn-sm" type="button">A/B Çapraz Dağıt</button>
                 <button id="btnClearExamDraft" class="btn btn-sm" type="button">Listeyi Temizle</button>
               </div>
               <span id="examDraftTotalBadge" class="count-pill">4 öğrenci listede</span>
@@ -1188,6 +1189,12 @@
                 <a id="btnDownloadExamZip" class="btn btn-secondary-solid flex-1" href="#">
                   Tüm Öğrenci Kitapçıklarını İndir (.ZIP)
                 </a>
+                <a id="btnDownloadExamMergedPdf" class="btn btn-primary" href="#" download>
+                  Tek PDF Yazdır (Tüm Sınıf)
+                </a>
+                <a id="btnOpenExamAttendance" class="btn" href="#" target="_blank" rel="noopener">
+                  Salon Yoklama Tutanağı
+                </a>
                 <button id="btnExamGoToRecords" type="button" class="btn">
                   Üretilen Kitapçıkları Gör
                 </button>
@@ -1211,6 +1218,8 @@
             </div>
             <div class="row-gap-8">
               <span id="examCountBadge" class="count-pill">0 kitapçık</span>
+              <a href="/api/exams/audit-export?format=csv" class="btn btn-sm" download="sinav_sizinti_denetim_raporu.csv">Denetim CSV</a>
+              <a href="/api/exams/audit-export?format=html" class="btn btn-sm btn-secondary-solid" target="_blank" rel="noopener">Dekanlık HTML Raporu</a>
               <button id="btnRefreshExams" class="btn btn-sm" type="button">Yenile</button>
             </div>
           </div>

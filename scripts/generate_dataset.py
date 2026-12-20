@@ -19,9 +19,10 @@ def main() -> None:
     parser.add_argument("--blocks-per-page", type=int, default=16)
     parser.add_argument("--tile-size", type=int, default=256)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--multi-domain", action="store_true", help="Include multi-domain document themes")
     args = parser.parse_args()
 
-    gen = SyntheticDocumentGenerator()
+    gen = SyntheticDocumentGenerator(multi_domain=args.multi_domain)
     counts = gen.generate_dataset_to_disk(
         output_dir=args.output_dir,
         num_pages=args.num_pages,

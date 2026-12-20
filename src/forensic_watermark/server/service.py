@@ -33,7 +33,7 @@ from ..forensics.explainability import (
 from ..forensics.occlusion_detector import apply_exam_annotations, detect_document_modifications
 from ..pipeline.onnx_runtime import DWTDCTEngine, ONNXWatermarkEngine
 from ..pipeline.perspective import order_corners, rectify_document, suggest_document_corners
-from ..pipeline.scanner import adaptive_deep_scan
+from ..pipeline.scanner import adaptive_deep_scan, sift_align_to_reference
 from ..pipeline.tiling import embed_tiled_page
 from .database import ForensicDatabase
 
@@ -117,6 +117,32 @@ class ForensicWatermarkService:
                 self._onnx_engine = ONNXWatermarkEngine(enc, dec)
             return self._onnx_engine
         return None
+
+    def _collect_sift_reference_templates(self, max_templates: int = 6) -> list[tuple[str, np.ndarray]]:
+        """Collect unique stored distribution page-1 templates (deduplicated per batch/distribution) for SIFT fallback."""
+        templates: list[tuple[str, np.ndarray]] = []
+        seen_groups: set[str] = set()
+        for rec in self.db.list_corporate_distributions(limit=40):
+            gid = rec["distribution_id"]
+            if gid in seen_groups:
+                continue
+            p = self.distributions_dir / gid / f"copy_{int(rec['session_id'])}.png"
+            if p.is_file():
+                seen_groups.add(gid)
+                templates.append((gid, np.asarray(Image.open(p).convert("RGB"), dtype=np.uint8)))
+                if len(templates) >= max_templates:
+                    return templates
+        for rec in self.db.list_exam_distributions(limit=40):
+            gid = rec["batch_id"]
+            if gid in seen_groups:
+                continue
+            p = self.distributions_dir / gid / f"copy_{int(rec['session_id'])}.png"
+            if p.is_file():
+                seen_groups.add(gid)
+                templates.append((gid, np.asarray(Image.open(p).convert("RGB"), dtype=np.uint8)))
+                if len(templates) >= max_templates:
+                    return templates
+        return templates
 
     def resolve_engine(self, requested: str = "auto"):
         req = (requested or "auto").lower()
@@ -328,6 +354,28 @@ class ForensicWatermarkService:
                 )
                 if alt_dec.verdict != "NO_WATERMARK_DETECTED":
                     rectified, decode_res, scan_pass_used, capture_quality = rgb, alt_dec, f"{alt_pass}+native", alt_qual
+
+        # SIFT template-assisted alignment fallback (handles taskbar-occluded / partially cropped phone photos)
+        if decode_res.verdict == "NO_WATERMARK_DETECTED" and enable_deep_scan:
+            for tmpl_id, ref_rgb in self._collect_sift_reference_templates(max_templates=6):
+                sift_out = sift_align_to_reference(rgb, ref_rgb, min_inliers=25)
+                if sift_out is None:
+                    continue
+                sift_aligned, inliers = sift_out
+                s_dec, s_pass, s_qual = adaptive_deep_scan(
+                    rectified_rgb=sift_aligned,
+                    block_decoder_fn=engine.decode_tiles,
+                    enable_phase_search=False,
+                    enable_deep_scan=False,
+                )
+                if s_dec.crc_valid and s_dec.session_id is not None:
+                    rectified, decode_res, scan_pass_used, capture_quality = (
+                        sift_aligned,
+                        s_dec,
+                        f"sift_aligned({tmpl_id},inliers={inliers})+{s_pass}",
+                        s_qual,
+                    )
+                    break
         mod_report = detect_document_modifications(
             rectified_rgb=rectified,
             tile_diagnostics=decode_res.tile_diagnostics,
@@ -666,6 +714,7 @@ class ForensicWatermarkService:
         block_encoder_fn,
         png_path: Path,
         pdf_path: Path,
+        collect_pils: list[Image.Image] | None = None,
     ) -> tuple[np.ndarray, dict[str, Any]]:
         """Embed the same session_id onto every page and save Page-1 PNG + full multi-page PDF."""
         wm_pils: list[Image.Image] = []
@@ -688,6 +737,8 @@ class ForensicWatermarkService:
                 save_all=True,
                 append_images=wm_pils[1:],
             )
+        if collect_pils is not None:
+            collect_pils.extend(wm_pils)
         assert first_wm is not None
         return first_wm, first_metrics
 
@@ -719,6 +770,7 @@ class ForensicWatermarkService:
         created_records: list[dict[str, Any]] = []
         sample_preview_b64 = ""
         csv_rows = ["session_id,student_no,student_name,exam_room,booklet_group,page_count,pdf_filename"]
+        merged_pil_pages: list[Image.Image] = []
 
         for idx, st in enumerate(students):
             s_no = str(st.get("student_no", f"OGR-{idx + 1:03d}")).strip() or f"OGR-{idx + 1:03d}"
@@ -741,6 +793,7 @@ class ForensicWatermarkService:
                 block_encoder_fn=engine.encode_tiles,
                 png_path=batch_dir / png_name,
                 pdf_path=batch_dir / pdf_name,
+                collect_pils=merged_pil_pages,
             )
 
             self.db.insert_access_log(
@@ -771,6 +824,17 @@ class ForensicWatermarkService:
             if not sample_preview_b64:
                 sample_preview_b64 = _rgb_to_png_base64(wm_first)
 
+        # Save print-ready merged class PDF (all students back-to-back)
+        merged_pdf_path = batch_dir / "tum_sinif_yazdirilabilir.pdf"
+        if merged_pil_pages:
+            merged_pil_pages[0].save(
+                str(merged_pdf_path),
+                format="PDF",
+                resolution=150.0,
+                save_all=True,
+                append_images=merged_pil_pages[1:],
+            )
+
         (batch_dir / "ogrenci_eslestirme.csv").write_text("\n".join(csv_rows), encoding="utf-8")
         zip_path = self.distributions_dir / f"{batch_id}.zip"
         with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -785,6 +849,8 @@ class ForensicWatermarkService:
             "engine_used": engine.name,
             "student_count": len(created_records),
             "zip_download_url": f"/api/exams/batches/{batch_id}/zip",
+            "merged_pdf_url": f"/api/exams/batches/{batch_id}/merged-pdf",
+            "attendance_sheet_url": f"/api/exams/batches/{batch_id}/attendance-sheet",
             "records": created_records,
             "sample_preview_b64": sample_preview_b64,
         }
@@ -793,6 +859,180 @@ class ForensicWatermarkService:
         safe_id = Path(batch_id).name
         p = self.distributions_dir / f"{safe_id}.zip"
         return p if p.is_file() else None
+
+    def get_exam_merged_pdf_path(self, batch_id: str) -> Path | None:
+        safe_id = Path(batch_id).name
+        p = self.distributions_dir / safe_id / "tum_sinif_yazdirilabilir.pdf"
+        return p if p.is_file() else None
+
+    def export_exam_attendance_sheet(self, batch_id: str) -> tuple[bytes, str, str] | None:
+        """Render a printable Turkish Salon Yoklama ve Kitapçık Teslim Tutanağı (HTML)."""
+        import html as _html
+
+        records = self.db.list_exam_distributions(limit=2000, batch_id=batch_id)
+        if not records:
+            return None
+        ordered = sorted(records, key=lambda r: (r["exam_room"], r["student_no"]))
+        title = ordered[0]["exam_title"]
+        course = ordered[0]["course_code"]
+        rows_html = []
+        for idx, r in enumerate(ordered, start=1):
+            rows_html.append(
+                f"<tr>"
+                f"<td style='text-align:center'>{idx}</td>"
+                f"<td><code>{_html.escape(r['student_no'])}</code></td>"
+                f"<td><strong>{_html.escape(r['student_name'])}</strong></td>"
+                f"<td>{_html.escape(r['exam_room'])}</td>"
+                f"<td style='text-align:center'><strong>{_html.escape(r['booklet_group'])}</strong></td>"
+                f"<td><code>#{int(r['session_id'])}</code></td>"
+                f"<td style='width:120px'></td>"
+                f"</tr>"
+            )
+        html_doc = f"""<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <title>Salon Yoklama ve Kitapçık Teslim Tutanağı — {_html.escape(batch_id)}</title>
+  <style>
+    body {{ font-family: 'Segoe UI', Arial, sans-serif; margin: 28px; color: #0f172a; }}
+    .hdr {{ display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #991b1b; padding-bottom: 8px; margin-bottom: 14px; }}
+    h1 {{ font-size: 18px; margin: 0; }}
+    .meta {{ font-size: 12.5px; color: #334155; margin: 4px 0 0; }}
+    .print-btn {{ padding: 6px 14px; background: #991b1b; color: #fff; border: none; border-radius: 5px; cursor: pointer; font-weight: 600; }}
+    table {{ width: 100%; border-collapse: collapse; font-size: 12.5px; }}
+    th, td {{ border: 1px solid #94a3b8; padding: 7px 9px; text-align: left; }}
+    th {{ background: #f1f5f9; color: #0f172a; }}
+    .sign-box {{ margin-top: 26px; display: flex; justify-content: space-between; font-size: 12.5px; }}
+    @media print {{ .print-btn {{ display: none; }} body {{ margin: 12mm; }} }}
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <div>
+      <h1>Salon Yoklama ve Kitapçık Teslim Tutanağı</h1>
+      <p class="meta"><strong>Ders:</strong> {_html.escape(course)} — {_html.escape(title)} &nbsp;|&nbsp; <strong>Paket:</strong> <code>{_html.escape(batch_id)}</code> &nbsp;|&nbsp; <strong>Öğrenci:</strong> {len(ordered)}</p>
+    </div>
+    <button class="print-btn" onclick="window.print()">Yazdır / PDF Kaydet</button>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:42px;text-align:center">Sıra</th>
+        <th>Öğrenci No</th>
+        <th>Ad Soyad</th>
+        <th>Salon</th>
+        <th style="text-align:center">Kitapçık</th>
+        <th>Görünmez Takip ID</th>
+        <th>Öğrenci İmzası</th>
+      </tr>
+    </thead>
+    <tbody>{''.join(rows_html)}</tbody>
+  </table>
+  <div class="sign-box">
+    <div>Gözetmen Adı Soyadı / İmza: __________________________</div>
+    <div>Tarih / Saat: ____ / ____ / 2026 &nbsp; ____:____</div>
+  </div>
+</body>
+</html>"""
+        return html_doc.encode("utf-8"), "text/html; charset=utf-8", f"yoklama_{Path(batch_id).name}.html"
+
+    def export_exam_audit(self, fmt: str = "csv") -> tuple[bytes, str, str]:
+        """Export exam distribution & cross-referenced forensic leak audit report (CSV or HTML)."""
+        import html as _html
+
+        records = self.db.list_exam_distributions(limit=2000)
+        custody = self.db.list_custody_records(limit=2000)
+        case_by_sid: dict[int, list[dict[str, Any]]] = {}
+        for c in custody:
+            sid = c.get("recovered_session_id")
+            if sid is not None and c.get("crc_valid"):
+                case_by_sid.setdefault(int(sid), []).append(c)
+
+        if fmt.lower() == "html":
+            total_students = len(records)
+            total_batches = len({r["batch_id"] for r in records})
+            leaked_students = sum(1 for r in records if int(r["session_id"]) in case_by_sid)
+
+            rows_html = []
+            for r in records:
+                sid = int(r["session_id"])
+                matched_cases = case_by_sid.get(sid, [])
+                leak_html = (
+                    f'<strong style="color:#b91c1c;">SIZINTI TESPİT EDİLDİ ({_html.escape(matched_cases[0]["case_id"])})</strong>'
+                    if matched_cases
+                    else '<span style="color:#0f766e;">Temiz / Sızıntı Kaydı Yok</span>'
+                )
+                rows_html.append(
+                    f"<tr>"
+                    f"<td><code>{_html.escape(r['student_no'])}</code><br><strong>{_html.escape(r['student_name'])}</strong></td>"
+                    f"<td>{_html.escape(r['course_code'])}<br><small>{_html.escape(r['exam_title'])}</small></td>"
+                    f"<td>{_html.escape(r['exam_room'])} / Grup <strong>{_html.escape(r['booklet_group'])}</strong></td>"
+                    f"<td><code>{_html.escape(r['batch_id'])}</code></td>"
+                    f"<td><code>#{sid}</code></td>"
+                    f"<td>{leak_html}</td>"
+                    f"</tr>"
+                )
+            html_doc = f"""<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <title>Dekanlık Sınav Dağıtım ve Adli Sızıntı Denetim Raporu</title>
+  <style>
+    body {{ font-family: 'Segoe UI', Arial, sans-serif; margin: 32px; color: #0f172a; }}
+    h1 {{ font-size: 20px; border-bottom: 2px solid #991b1b; padding-bottom: 8px; }}
+    .kpis {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 16px 0 22px; }}
+    .kpi {{ border: 1px solid #cbd5e1; background: #f8fafc; padding: 10px 14px; border-radius: 6px; }}
+    .kpi small {{ color: #64748b; display: block; }}
+    .kpi strong {{ font-size: 20px; }}
+    table {{ width: 100%; border-collapse: collapse; font-size: 12.5px; }}
+    th, td {{ border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; vertical-align: top; }}
+    th {{ background: #991b1b; color: #fff; }}
+  </style>
+</head>
+<body>
+  <h1>Dekanlık Sınav Dağıtım ve Adli Sızıntı Denetim Raporu</h1>
+  <p>Oluşturulma (UTC): <code>{datetime.now(timezone.utc).isoformat()}</code></p>
+  <div class="kpis">
+    <div class="kpi"><small>Toplam Öğrenci Kitapçığı</small><strong>{total_students}</strong></div>
+    <div class="kpi"><small>Toplam Sınav Paketi</small><strong>{total_batches}</strong></div>
+    <div class="kpi"><small>Adli Sızıntı Eşleşmesi</small><strong style="color:#b91c1c;">{leaked_students}</strong></div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Öğrenci</th>
+        <th>Ders / Sınav</th>
+        <th>Salon &amp; Kitapçık</th>
+        <th>Paket ID</th>
+        <th>Takip ID</th>
+        <th>Adli Sızıntı Durumu</th>
+      </tr>
+    </thead>
+    <tbody>
+      {''.join(rows_html) if rows_html else '<tr><td colspan="6">Henüz sınav dağıtım kaydı yok.</td></tr>'}
+    </tbody>
+  </table>
+</body>
+</html>"""
+            return html_doc.encode("utf-8"), "text/html; charset=utf-8", "sinav_sizinti_denetim_raporu.html"
+
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow([
+            "batch_id", "session_id", "course_code", "exam_title",
+            "student_no", "student_name", "exam_room", "booklet_group",
+            "created_at_utc", "matched_custody_cases",
+        ])
+        for r in records:
+            sid = int(r["session_id"])
+            matched = ";".join(c["case_id"] for c in case_by_sid.get(sid, []))
+            writer.writerow([
+                r["batch_id"], sid, r["course_code"], r["exam_title"],
+                r["student_no"], r["student_name"], r["exam_room"], r["booklet_group"],
+                r.get("created_at_utc") or "", matched,
+            ])
+        bom_bytes = b"\xef\xbb\xbf" + buf.getvalue().encode("utf-8")
+        return bom_bytes, "text/csv; charset=utf-8", "sinav_sizinti_denetim_raporu.csv"
 
     def get_distribution_copy_b64(self, session_id: int) -> dict[str, Any] | None:
         """Locate the stored watermarked PNG copy for an exam or corporate session_id."""

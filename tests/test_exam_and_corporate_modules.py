@@ -37,13 +37,26 @@ def test_exam_batch_zip_and_leak_student_attribution(tmp_path: Path):
     assert payload["student_count"] == 3
     target = payload["records"][1]  # Emre Demir
 
-    # Verify ZIP archive contains 3 PDFs + mapping CSV
+    # Verify ZIP archive contains 3 student PDFs + 1 merged class PDF + mapping CSV
     z_res = client.get(payload["zip_download_url"])
     assert z_res.status_code == 200
     with zipfile.ZipFile(io.BytesIO(z_res.content), "r") as zf:
         names = zf.namelist()
         assert "ogrenci_eslestirme.csv" in names
-        assert sum(1 for n in names if n.endswith(".pdf")) == 3
+        assert "tum_sinif_yazdirilabilir.pdf" in names
+        assert sum(1 for n in names if n.endswith(".pdf")) == 4
+
+    # Verify merged print-ready class PDF endpoint
+    mpdf_res = client.get(payload["merged_pdf_url"])
+    assert mpdf_res.status_code == 200
+    assert mpdf_res.headers["content-type"].startswith("application/pdf")
+
+    # Verify printable Salon Yoklama Tutanağı endpoint
+    att_res = client.get(payload["attendance_sheet_url"])
+    assert att_res.status_code == 200
+    assert "Emre Demir" in att_res.text
+    assert "220104024" in att_res.text
+    assert "Salon Yoklama" in att_res.text
 
     # Fetch stored student copy, simulate exam pen marks/redaction, and attribute leak back to student
     copy_res = client.get(f"/api/distributions/copy/{target['session_id']}")
@@ -76,6 +89,18 @@ def test_exam_batch_zip_and_leak_student_attribution(tmp_path: Path):
     assert rep.status_code == 200
     assert "Emre Demir" in rep.text
     assert "220104024" in rep.text
+
+    # Exam audit export (CSV + HTML) cross-references matched custody case_id
+    case_id = an_data["custody"]["case_id"]
+    csv_aud = client.get("/api/exams/audit-export?format=csv")
+    assert csv_aud.status_code == 200
+    assert "220104024" in csv_aud.text
+    assert case_id in csv_aud.text
+
+    html_aud = client.get("/api/exams/audit-export?format=html")
+    assert html_aud.status_code == 200
+    assert "Emre Demir" in html_aud.text
+    assert case_id in html_aud.text
 
 
 def test_corporate_pc_distribution_download_tracking_and_leak_attribution(tmp_path: Path):

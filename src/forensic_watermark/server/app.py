@@ -321,6 +321,39 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Exam batch {batch_id} not found")
         return FileResponse(path=str(p), media_type="application/zip", filename=f"{Path(batch_id).name}.zip")
 
+    @app.get("/api/exams/batches/{batch_id}/merged-pdf")
+    def download_exam_merged_pdf(batch_id: str):
+        p = service.get_exam_merged_pdf_path(batch_id)
+        if p is None:
+            raise HTTPException(status_code=404, detail=f"Merged PDF for exam batch {batch_id} not found")
+        return FileResponse(
+            path=str(p),
+            media_type="application/pdf",
+            filename=f"{Path(batch_id).name}_tum_sinif.pdf",
+        )
+
+    @app.get("/api/exams/batches/{batch_id}/attendance-sheet")
+    def download_exam_attendance_sheet(batch_id: str):
+        res = service.export_exam_attendance_sheet(batch_id)
+        if res is None:
+            raise HTTPException(status_code=404, detail=f"Attendance sheet for exam batch {batch_id} not found")
+        content, media, fname = res
+        return Response(
+            content=content,
+            media_type=media,
+            headers={"Content-Disposition": f'inline; filename="{fname}"'},
+        )
+
+    @app.get("/api/exams/audit-export")
+    def exam_audit_export(format: str = "csv"):
+        content, media, fname = service.export_exam_audit(fmt=format)
+        disp = "inline" if format.lower() == "html" else "attachment"
+        return Response(
+            content=content,
+            media_type=media,
+            headers={"Content-Disposition": f'{disp}; filename="{fname}"'},
+        )
+
     @app.get("/api/distributions/copy/{session_id}")
     def get_distribution_copy(session_id: int) -> dict[str, Any]:
         data = service.get_distribution_copy_b64(session_id)

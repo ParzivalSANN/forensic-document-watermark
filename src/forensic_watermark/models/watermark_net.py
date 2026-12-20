@@ -108,5 +108,7 @@ def build_watermark_system(cfg: ProjectConfig) -> WatermarkSystem:
         resample_min_scale=dcfg.resample_min_scale,
         enable_glare=dcfg.enable_glare,
         glare_prob=dcfg.glare_prob,
+        enable_chroma_subsample=dcfg.enable_chroma_subsample,
+        chroma_moire_max_amp=dcfg.chroma_moire_max_amp,
     )
     return WatermarkSystem(encoder=encoder, distortion=distortion, decoder=decoder)

@@ -143,6 +143,8 @@ class ScreenCameraDistortionLayer(nn.Module):
         resample_min_scale: float = 0.65,
         enable_glare: bool = True,
         glare_prob: float = 0.45,
+        enable_chroma_subsample: bool = False,
+        chroma_moire_max_amp: float = 0.08,
     ) -> None:
         super().__init__()
         self.enable_perspective = enable_perspective
@@ -158,6 +160,8 @@ class ScreenCameraDistortionLayer(nn.Module):
         self.resample_min_scale = resample_min_scale
         self.enable_glare = enable_glare
         self.glare_prob = glare_prob
+        self.enable_chroma_subsample = enable_chroma_subsample
+        self.chroma_moire_max_amp = chroma_moire_max_amp
 
         self.perspective_max_jitter = perspective_max_jitter
         self.blur_max_sigma = blur_max_sigma
@@ -435,6 +439,51 @@ class ScreenCameraDistortionLayer(nn.Module):
         up = F.interpolate(down, size=(h, w), mode="bilinear", align_corners=False)
         return torch.clamp(up, 0.0, 1.0).to(orig_dtype)
 
+    def _apply_chroma_channel_attack(self, x: torch.Tensor, scale: float) -> torch.Tensor:
+        """Simulate 4:2:0 chroma subsampling + low-frequency LCD rainbow chroma moire + desaturation.
+
+        Forces the encoder to embed watermark energy into luminance (Y) rather than relying purely
+        on fragile RGB chroma differences destroyed by real phone cameras and LCD subpixel moire.
+        """
+        if scale <= 1e-4:
+            return x
+        orig_dtype = x.dtype
+        xf = x.float()
+        b, _, h, w = xf.shape
+        device = xf.device
+
+        r, g, bl = xf[:, 0:1], xf[:, 1:2], xf[:, 2:3]
+        y = 0.299 * r + 0.587 * g + 0.114 * bl
+        cb = -0.168736 * r - 0.331264 * g + 0.5 * bl
+        cr = 0.5 * r - 0.418688 * g - 0.081312 * bl
+
+        # 4:2:0 (or 4:1:1 under high scale) chroma subsampling
+        sub = 4 if (scale > 0.65 and torch.rand(()).item() < 0.45) else 2
+        ch_h, ch_w = max(8, h // sub), max(8, w // sub)
+        cb = F.interpolate(F.interpolate(cb, size=(ch_h, ch_w), mode="bilinear", align_corners=False), size=(h, w), mode="bilinear", align_corners=False)
+        cr = F.interpolate(F.interpolate(cr, size=(ch_h, ch_w), mode="bilinear", align_corners=False), size=(h, w), mode="bilinear", align_corners=False)
+
+        # Low-frequency diagonal LCD rainbow moire bands (2..8 cycles/tile) in chroma channels
+        ys = torch.linspace(0.0, 1.0, h, device=device, dtype=torch.float32).view(1, 1, h, 1)
+        xs = torch.linspace(0.0, 1.0, w, device=device, dtype=torch.float32).view(1, 1, 1, w)
+        freq = (2.0 + torch.rand(b, 1, 1, 1, device=device) * 6.0) * 2.0 * math.pi
+        theta = torch.rand(b, 1, 1, 1, device=device) * math.pi
+        phase = torch.rand(b, 1, 1, 1, device=device) * 2.0 * math.pi
+        proj = xs * torch.cos(theta) + ys * torch.sin(theta)
+        c_amp = (0.35 + 0.65 * torch.rand(b, 1, 1, 1, device=device)) * (self.chroma_moire_max_amp * scale)
+        cb = cb + c_amp * torch.sin(freq * proj + phase)
+        cr = cr + c_amp * torch.cos(freq * proj + phase + 0.9)
+
+        # Random chroma attenuation (down to 0.25x) so luma must carry the watermark
+        sat = 1.0 - torch.rand(b, 1, 1, 1, device=device) * (0.75 * scale)
+        cb = cb * sat
+        cr = cr * sat
+
+        r_out = y + 1.402 * cr
+        g_out = y - 0.344136 * cb - 0.714136 * cr
+        b_out = y + 1.772 * cb
+        return torch.clamp(torch.cat([r_out, g_out, b_out], dim=1), 0.0, 1.0).to(orig_dtype)
+
     def forward(self, x: torch.Tensor, intensity: float | None = None) -> torch.Tensor:
         scale = self.intensity if intensity is None else float(max(0.0, min(1.0, intensity)))
         if scale <= 0.0:
@@ -462,6 +511,8 @@ class ScreenCameraDistortionLayer(nn.Module):
             out = self._apply_perspective(out, scale)
         if self.enable_moire and (not stochastic or torch.rand(()).item() < 0.65):
             out = self._apply_moire(out, scale)
+        if self.enable_chroma_subsample and (not stochastic or torch.rand(()).item() < 0.75):
+            out = self._apply_chroma_channel_attack(out, scale)
         if self.enable_glare:
             out = self._apply_glare_and_shadow(out, scale)
         if self.enable_color:

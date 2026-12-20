@@ -1877,10 +1877,31 @@ function renderExamTable() {
       </td>
       <td class="mono"><strong>#${r.session_id}</strong></td>
       <td class="col-actions">
+        <button class="btn btn-sm ex-open-btn" data-sid="${r.session_id}" data-name="${escapeHtml(r.student_name || '')}" type="button">Kağıdı Aç</button>
         <button class="btn btn-sm btn-secondary-solid ex-leak-btn" data-sid="${r.session_id}" type="button">Karala ve Bul</button>
       </td>
     `;
     tbody.appendChild(tr);
+  });
+  tbody.querySelectorAll('.ex-open-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        const res = await fetch(`/api/distributions/copy/${btn.dataset.sid}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Kağıt açılamadı');
+        const w = window.open('', '_blank');
+        if (w) {
+          w.document.write(
+            `<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Sınav Kağıdı #${btn.dataset.sid}</title>` +
+            `<style>body{margin:0;background:#111;display:flex;justify-content:center;align-items:center;min-height:100vh;}img{max-height:96vh;max-width:96vw;background:#fff;box-shadow:0 8px 32px rgba(0,0,0,.5);}</style></head>` +
+            `<body><img src="data:image/png;base64,${data.image_b64}" alt="Sınav Kağıdı #${btn.dataset.sid}" /></body></html>`
+          );
+          w.document.close();
+        }
+      } catch (err) {
+        showToast(`Hata: ${err.message}`, 'err');
+      }
+    });
   });
   tbody.querySelectorAll('.ex-leak-btn').forEach((btn) => {
     btn.addEventListener('click', () => leakDistributionCopyAndAnalyze(btn.dataset.sid, 'exam_marks'));
@@ -1907,6 +1928,17 @@ if ($('examSearchInput')) {
 }
 if ($('btnExamGoToRecords')) {
   $('btnExamGoToRecords').addEventListener('click', () => activateSubtab('exams', 'records'));
+}
+
+if ($('btnAlternateExamGroups')) {
+  $('btnAlternateExamGroups').addEventListener('click', () => {
+    state.examDraftStudents = state.examDraftStudents.map((s, idx) => ({
+      ...s,
+      booklet_group: idx % 2 === 0 ? 'A' : 'B',
+    }));
+    renderExamDraftTable();
+    showToast('Kitapçık grupları A/B çapraz olarak dağıtıldı.', 'ok');
+  });
 }
 
 if ($('btnCreateExamBatch')) {
@@ -1942,6 +1974,12 @@ if ($('btnCreateExamBatch')) {
       if (!res.ok) throw new Error(data.detail || 'Sınav üretimi başarısız');
 
       $('btnDownloadExamZip').href = data.zip_download_url;
+      if ($('btnDownloadExamMergedPdf') && data.merged_pdf_url) {
+        $('btnDownloadExamMergedPdf').href = data.merged_pdf_url;
+      }
+      if ($('btnOpenExamAttendance') && data.attendance_sheet_url) {
+        $('btnOpenExamAttendance').href = data.attendance_sheet_url;
+      }
       $('examBatchSummary').classList.remove('hidden');
       showToast(`${data.student_count} öğrenciye özel sınav kitapçığı üretildi.`, 'ok');
       refreshExamDistributions();
