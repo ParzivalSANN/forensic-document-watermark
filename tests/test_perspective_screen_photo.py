@@ -224,3 +224,98 @@ def test_real_phone_screen_photos_corner_regression() -> None:
             f"{fname}: max per-corner error {per_corner_err.max():.1f}px > 25px "
             f"(per-corner={np.round(per_corner_err, 1).tolist()}, detected={np.round(detected, 1).tolist()})"
         )
+
+
+def _embed_cropped_page_in_monitor_jpeg60(
+    wm_page: np.ndarray,
+    crop_mode: str,
+) -> bytes:
+    """Crop top 35% (scrolled PDF) or bottom 40% (taskbar), place on monitor with perspective, moire & JPEG Q60."""
+    import io
+    from PIL import Image
+
+    ph, pw = wm_page.shape[:2]
+    if crop_mode == "top_35pct":
+        cropped = wm_page[int(round(ph * 0.35)) :, :]
+    elif crop_mode == "bottom_40pct":
+        cropped = wm_page[: int(round(ph * 0.60)), :]
+    else:
+        raise ValueError(crop_mode)
+
+    ch, cw = cropped.shape[:2]
+    # Scale visible page to ~760px wide on a 1600x1400 monitor photo
+    vis_w = 760
+    vis_h = int(round(vis_w * (ch / float(cw))))
+    canvas_h, canvas_w = max(1300, vis_h + 440), 1500
+    scene = np.full((canvas_h, canvas_w, 3), 24, dtype=np.uint8)
+    # Dark-gray PDF viewer monitor background
+    scene[120 : canvas_h - 100, 140 : canvas_w - 140] = 56
+    # Browser toolbar at top & dark taskbar at bottom
+    scene[130:185, 150 : canvas_w - 150] = 82
+    scene[canvas_h - 150 : canvas_h - 105, 150 : canvas_w - 150] = 34
+
+    x0 = (canvas_w - vis_w) // 2
+    y0 = 195 if crop_mode == "top_35pct" else 220
+    src_pts = np.array([[0, 0], [cw - 1, 0], [cw - 1, ch - 1], [0, ch - 1]], dtype=np.float32)
+    dst_pts = np.array(
+        [
+            [float(x0), float(y0)],
+            [float(x0 + vis_w), float(y0 + 14)],
+            [float(x0 + vis_w - 16), float(y0 + vis_h + 10)],
+            [float(x0 - 12), float(y0 + vis_h - 4)],
+        ],
+        dtype=np.float32,
+    )
+    M = cv2.getPerspectiveTransform(src_pts, dst_pts)
+    warped = cv2.warpPerspective(cropped, M, (canvas_w, canvas_h), flags=cv2.INTER_CUBIC)
+    mask = cv2.warpPerspective(np.full((ch, cw), 255, dtype=np.uint8), M, (canvas_w, canvas_h))
+    scene[mask > 128] = warped[mask > 128]
+
+    # Subtle LCD moire interference across monitor area
+    yy, xx = np.mgrid[0:canvas_h, 0:canvas_w].astype(np.float32)
+    proj = 0.05 * xx + 0.04 * yy
+    moire = np.stack([5.0 * np.sin(proj), 5.0 * np.sin(proj + 1.0), 5.0 * np.sin(proj + 2.0)], axis=-1)
+    scene_f = np.clip(scene.astype(np.float32) + moire, 0.0, 255.0).astype(np.uint8)
+
+    buf = io.BytesIO()
+    Image.fromarray(scene_f).save(buf, format="JPEG", quality=60)
+    return buf.getvalue()
+
+
+def test_scrolled_pdf_top_35pct_and_taskbar_bottom_40pct_screen_photos_recover_session(tmp_path) -> None:
+    """Partial pages (top 35% scrolled PDF and bottom 40% taskbar) on monitor + moire + JPEG Q60 recover session without manual corners."""
+    import base64
+    import io
+    from fastapi.testclient import TestClient
+    from PIL import Image
+    from forensic_watermark.server.app import create_app
+
+    app = create_app(db_path=tmp_path / "test_partial_screen.db")
+    client = TestClient(app)
+
+    view = client.post(
+        "/api/sessions/view",
+        data={"user_id": "berkay@kurum.local", "document_id": "DOC-2026-FIN", "engine": "auto"},
+    )
+    assert view.status_code == 200
+    vdata = view.json()
+    expected_sid = int(vdata["session_id"])
+    wm_page = np.asarray(
+        Image.open(io.BytesIO(base64.b64decode(vdata["watermarked_image_b64"]))).convert("RGB"),
+        dtype=np.uint8,
+    )
+
+    for crop_mode in ("top_35pct", "bottom_40pct"):
+        jpeg_bytes = _embed_cropped_page_in_monitor_jpeg60(wm_page, crop_mode=crop_mode)
+        an = client.post(
+            "/api/analyze/forensic",
+            files={"file": (f"{crop_mode}.jpg", jpeg_bytes, "image/jpeg")},
+            data={"analyst_id": "soc", "engine": "auto", "enable_phase_search": "true", "enable_deep_scan": "true"},
+        )
+        assert an.status_code == 200, f"{crop_mode} returned {an.status_code}"
+        adata = an.json()
+        assert adata["decode_result"]["crc_valid"] is True, f"{crop_mode} failed CRC: {adata['scan_pass_used']}"
+        assert adata["decode_result"]["session_id"] == expected_sid, f"{crop_mode} session mismatch"
+        assert adata["partial_page_info"] is not None
+        assert adata["partial_page_info"]["is_partial_page"] is True
+        assert "Kısmi sayfa: görünen alan" in adata["partial_page_info"]["summary_tr"]

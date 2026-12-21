@@ -47,6 +47,100 @@ def rectify_document(
     return rectified
 
 
+def rectify_partial_document(
+    image_rgb: np.ndarray,
+    corners: list[list[float]] | np.ndarray,
+    target_width: int = 1024,
+    canonical_height: int = 1536,
+) -> tuple[np.ndarray, dict[str, float | int | bool]]:
+    """Rectify a cropped/scrolled document quad preserving its true visible aspect ratio (width=1024, height<=1536)."""
+    src = order_corners(corners)
+    w_top = float(np.linalg.norm(src[1] - src[0]))
+    h_left = float(np.linalg.norm(src[3] - src[0]))
+    h_right = float(np.linalg.norm(src[2] - src[1]))
+    h_vis = 0.5 * (h_left + h_right)
+    ref_w = max(1.0, w_top)
+    out_w = int(target_width)
+    out_h = max(256, min(int(canonical_height), int(round(out_w * (h_vis / ref_w)))))
+    rectified = rectify_document(image_rgb, src, output_size=(out_w, out_h))
+    visible_fraction = min(1.0, float(out_h) / float(canonical_height))
+    return rectified, {
+        "out_w": out_w,
+        "out_h": out_h,
+        "w_top_px": round(w_top, 1),
+        "h_vis_px": round(h_vis, 1),
+        "visible_aspect": round(h_vis / ref_w, 3),
+        "visible_fraction": round(visible_fraction, 3),
+        "visible_area_pct": round(visible_fraction * 100.0, 1),
+    }
+
+
+def classify_horizontal_edges(
+    image_rgb: np.ndarray,
+    corners: list[list[float]] | np.ndarray,
+) -> dict[str, bool | float]:
+    """Determine whether the top/bottom edges border dark PDF background or browser toolbar / taskbar (clipped)."""
+    gray = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2GRAY) if image_rgb.ndim == 3 else image_rgb
+    h, w = gray.shape[:2]
+    ordered = order_corners(corners)
+    centroid = ordered.mean(axis=0)
+    ts = np.linspace(0.15, 0.85, 24, dtype=np.float32)
+
+    edge_out_med: list[float] = []
+    edge_out_std: list[float] = []
+    edge_at_border: list[bool] = []
+    margin = max(6.0, 0.015 * min(h, w))
+
+    for i in range(4):
+        p0 = ordered[i]
+        p1 = ordered[(i + 1) % 4]
+        edge = p1 - p0
+        length = max(1.0, float(np.linalg.norm(edge)))
+        n_vec = np.array([-edge[1], edge[0]], dtype=np.float32) / length
+        mid = 0.5 * (p0 + p1)
+        if float(np.dot(n_vec, mid - centroid)) < 0.0:
+            n_vec = -n_vec
+        at_border = bool(
+            mid[0] <= margin or mid[0] >= (w - 1 - margin) or mid[1] <= margin or mid[1] >= (h - 1 - margin)
+        )
+        edge_at_border.append(at_border)
+        pts = p0[None, :] + ts[:, None] * edge[None, :]
+        vals: list[float] = []
+        for d in (8.0, 16.0, 24.0):
+            po = np.round(pts + d * n_vec[None, :]).astype(np.int32)
+            valid = (po[:, 0] >= 0) & (po[:, 0] < w) & (po[:, 1] >= 0) & (po[:, 1] < h)
+            if np.any(valid):
+                vals.extend(gray[po[valid, 1], po[valid, 0]].astype(np.float32).tolist())
+        if len(vals) >= 8:
+            edge_out_med.append(float(np.median(vals)))
+            edge_out_std.append(float(np.std(vals)))
+        else:
+            edge_out_med.append(0.0)
+            edge_out_std.append(99.0)
+
+    # Edges: 0=top, 1=right, 2=bottom, 3=left. Left/right typically sit on uniform dark PDF background.
+    side_med = 0.5 * (edge_out_med[1] + edge_out_med[3])
+    side_std = 0.5 * (edge_out_std[1] + edge_out_std[3])
+
+    top_clipped = bool(
+        edge_at_border[0]
+        or edge_out_std[0] > max(20.0, side_std + 10.0)
+        or abs(edge_out_med[0] - side_med) > 22.0
+    )
+    bottom_clipped = bool(
+        edge_at_border[2]
+        or edge_out_std[2] > max(20.0, side_std + 10.0)
+        or abs(edge_out_med[2] - side_med) > 22.0
+    )
+    return {
+        "top_clipped": top_clipped,
+        "bottom_clipped": bottom_clipped,
+        "top_out_med": round(edge_out_med[0], 1),
+        "bottom_out_med": round(edge_out_med[2], 1),
+        "side_out_med": round(side_med, 1),
+    }
+
+
 def _suppress_moire(gray_small: np.ndarray) -> np.ndarray:
     """Suppress LCD subpixel moire and fine text noise while preserving crisp page borders."""
     med = cv2.medianBlur(gray_small, 5)
@@ -215,7 +309,8 @@ def _quad_score(
 
     min_c_thr = 12.0 if relaxed else 22.0
     max_out_thr = 185.0 if relaxed else 172.0
-    if min_edge_c < min_c_thr or max_out_med > max_out_thr:
+    dark_pdf_edges = sum(1 for c, om in zip(edge_contrasts, out_meds) if c >= 30.0 and om <= 145.0)
+    if dark_pdf_edges < 2 or min_edge_c < min_c_thr or max_out_med > max_out_thr:
         return -1.0
 
     contrast_score = float(np.clip((0.60 * min_edge_c + 0.40 * mean_edge_c) / 100.0, 0.0, 1.0))

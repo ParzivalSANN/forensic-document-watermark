@@ -927,34 +927,36 @@ function renderForensicResults(data) {
   $('resRingText').textContent = `%${score}`;
 
   const warnings = data.capture_warnings || (data.capture_quality && data.capture_quality.capture_warnings) || [];
+  const pInfo = data.partial_page_info || null;
+  const partialNote = pInfo && pInfo.is_partial_page ? ` (${pInfo.summary_tr})` : '';
   if (isDefinite) {
     hero.classList.add('ok');
     badge.classList.add('ok');
     badge.textContent = 'Kesin Eşleşme';
     ringFg.style.stroke = '#0D5E42';
     $('resHeroTitle').textContent = 'Eşleşme Bulundu';
-    $('resHeroSub').textContent = 'Gizli dijital imza sağlam şekilde okundu ve sızdıran oturum doğrulandı.';
+    $('resHeroSub').textContent = `Gizli dijital imza sağlam şekilde okundu ve sızdıran oturum doğrulandı.${partialNote}`;
   } else if (isProbable) {
     hero.classList.add('warn');
     badge.classList.add('warn');
     badge.textContent = 'Olası Eşleşme';
     ringFg.style.stroke = '#8F4A00';
     $('resHeroTitle').textContent = 'Olası Eşleşme';
-    $('resHeroSub').textContent = 'Kısıtlı sayıda blokta gizli imza okundu; doğrulama sağlandı.';
+    $('resHeroSub').textContent = `Kısıtlı sayıda blokta gizli imza okundu; doğrulama sağlandı.${partialNote}`;
   } else if (warnings.length > 0) {
     hero.classList.add('warn');
     badge.classList.add('warn');
     badge.textContent = 'Yetersiz Kalite';
     ringFg.style.stroke = '#8F4A00';
     $('resHeroTitle').textContent = 'Çekim Kalitesi Yetersiz';
-    $('resHeroSub').textContent = warnings.join(' ');
+    $('resHeroSub').textContent = `${warnings.join(' ')}${partialNote}`;
   } else {
     hero.classList.add('danger');
     badge.classList.add('danger');
     badge.textContent = 'İmza Yok';
     ringFg.style.stroke = '#991B1B';
     $('resHeroTitle').textContent = 'Gizli İmza Bulunamadı';
-    $('resHeroSub').textContent = 'Belgede geçerli bir gizli oturum imzası bulunamadı.';
+    $('resHeroSub').textContent = `Belgede geçerli bir gizli oturum imzası bulunamadı.${partialNote}`;
   }
 
   const attr = data.attribution || null;
@@ -1017,7 +1019,9 @@ function renderForensicResults(data) {
   $('resSha256').textContent = cust.evidence_sha256;
   $('resSessionId').textContent = dec.session_id !== null ? `#${dec.session_id}` : 'Yok';
   $('resCrcBch').textContent = `CRC-16: ${dec.crc_valid ? 'Geçerli' : 'Geçersiz'} | BCH Düzeltilen: ${dec.bch_errors_corrected} bit`;
-  $('resTiles').textContent = `${dec.tiles_valid_consensus} / ${dec.tiles_total} blok`;
+  $('resTiles').textContent = pInfo && pInfo.is_partial_page
+    ? pInfo.summary_tr
+    : `${dec.tiles_valid_consensus} / ${dec.tiles_total} blok`;
   $('resEnfsiTech').textContent = `log10(LR) = ${lr.log10_lr ?? 0} (${lr.verbal_scale_tr ?? 'Yok'})`;
   $('resPfa').textContent = Number(dec.theoretical_pfa).toExponential(2);
   const cq = data.capture_quality || {};

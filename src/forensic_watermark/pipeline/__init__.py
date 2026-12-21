@@ -2,7 +2,14 @@
 
 from .metrics import compute_bit_accuracy, compute_psnr, compute_ssim
 from .onnx_runtime import DWTDCTEngine, ONNXWatermarkEngine, export_to_onnx
-from .perspective import order_corners, rectify_document, suggest_document_corner_candidates, suggest_document_corners
+from .perspective import (
+    classify_horizontal_edges,
+    order_corners,
+    rectify_document,
+    rectify_partial_document,
+    suggest_document_corner_candidates,
+    suggest_document_corners,
+)
 from .scanner import (
     CaptureQualityReport,
     adaptive_deep_scan,

@@ -33,12 +33,19 @@ from ..forensics.explainability import (
 from ..forensics.occlusion_detector import apply_exam_annotations, detect_document_modifications
 from ..pipeline.onnx_runtime import DWTDCTEngine, ONNXWatermarkEngine
 from ..pipeline.perspective import (
+    classify_horizontal_edges,
     order_corners,
     rectify_document,
+    rectify_partial_document,
     suggest_document_corner_candidates,
     suggest_document_corners,
 )
-from ..pipeline.scanner import adaptive_deep_scan, sift_align_to_reference
+from ..pipeline.scanner import (
+    adaptive_deep_scan,
+    assess_capture_quality,
+    partial_page_scale_offset_search,
+    sift_align_to_reference,
+)
 from ..pipeline.tiling import embed_tiled_page
 from .database import ForensicDatabase
 
@@ -322,10 +329,22 @@ class ForensicWatermarkService:
 
         engine = self.resolve_engine(engine_name)
         referee_hit = False
+        partial_page_meta: dict[str, Any] | None = None
+
+        def _quad_aspect(quad: list[list[float]]) -> float:
+            oq = order_corners(quad)
+            wt = max(1.0, float(np.linalg.norm(oq[1] - oq[0])))
+            hv = 0.5 * (float(np.linalg.norm(oq[3] - oq[0])) + float(np.linalg.norm(oq[2] - oq[1])))
+            return hv / wt
+
         if not corners_were_supplied and len(candidate_quads) > 1 and not is_partial_crop:
             # Decoder-as-referee: fast decode (deep scan off) across top 3-4 candidate quads
             for cand_idx, cand_quad in enumerate(candidate_quads[:4]):
-                cand_rect = rectify_document(rgb, cand_quad, output_size=(1024, 1536))
+                cand_asp = _quad_aspect(cand_quad)
+                if 0.45 <= cand_asp < 1.32:
+                    cand_rect, pmeta = rectify_partial_document(rgb, cand_quad, target_width=1024)
+                else:
+                    cand_rect, pmeta = rectify_document(rgb, cand_quad, output_size=(1024, 1536)), None
                 cand_dec, cand_pass, cand_qual = adaptive_deep_scan(
                     rectified_rgb=cand_rect,
                     block_decoder_fn=engine.decode_tiles,
@@ -338,11 +357,41 @@ class ForensicWatermarkService:
                     decode_res = cand_dec
                     scan_pass_used = f"quad_referee_#{cand_idx + 1}+{cand_pass}"
                     capture_quality = cand_qual
+                    partial_page_meta = pmeta
                     referee_hit = True
                     break
 
+        top_aspect = _quad_aspect(corners)
+        is_cropped_quad = (not is_full_frame) and (0.45 <= top_aspect < 1.32)
+
         if referee_hit:
             pass
+        elif is_cropped_quad:
+            # Aspect-preserving partial-page rectification (width=1024, height=1024*aspect) + scale/offset search
+            rectified, partial_page_meta = rectify_partial_document(rgb, corners, target_width=1024)
+            edge_cls = classify_horizontal_edges(rgb, corners)
+            partial_page_meta.update(edge_cls)
+            capture_quality = assess_capture_quality(rectified)
+
+            p_res, p_pass, p_img = partial_page_scale_offset_search(
+                partial_rgb=rectified,
+                block_decoder_fn=engine.decode_tiles,
+                scales=(1.0, 0.95, 1.05, 0.90, 1.10),
+                top_clipped=bool(edge_cls["top_clipped"]),
+                bottom_clipped=bool(edge_cls["bottom_clipped"]),
+            )
+            if p_res is not None:
+                decode_res = p_res
+                scan_pass_used = p_pass
+                if p_img is not None:
+                    rectified = p_img
+            else:
+                decode_res, scan_pass_used, capture_quality = adaptive_deep_scan(
+                    rectified_rgb=rectified,
+                    block_decoder_fn=engine.decode_tiles,
+                    enable_phase_search=enable_phase_search,
+                    enable_deep_scan=enable_deep_scan,
+                )
         elif is_partial_crop:
             rectified = rgb
             decode_res, scan_pass_used, capture_quality = adaptive_deep_scan(
@@ -517,12 +566,31 @@ class ForensicWatermarkService:
         decode_dict = decode_res.to_dict()
         decode_dict["document_condition"] = mod_dict["document_condition"]
 
+        partial_page_info: dict[str, Any] | None = None
+        if partial_page_meta is not None:
+            vis_pct = int(round(float(partial_page_meta.get("visible_area_pct", 100.0))))
+            partial_page_info = {
+                "is_partial_page": True,
+                "visible_area_pct": vis_pct,
+                "rectified_width": int(partial_page_meta.get("out_w", rectified.shape[1])),
+                "rectified_height": int(partial_page_meta.get("out_h", rectified.shape[0])),
+                "top_clipped": bool(partial_page_meta.get("top_clipped", False)),
+                "bottom_clipped": bool(partial_page_meta.get("bottom_clipped", False)),
+                "tiles_valid": int(decode_res.tiles_valid_consensus),
+                "tiles_total": int(decode_res.tiles_total),
+                "summary_tr": (
+                    f"Kısmi sayfa: görünen alan ~%{vis_pct}, "
+                    f"okunan blok {decode_res.tiles_valid_consensus}/{decode_res.tiles_total}"
+                ),
+            }
+
         return {
             "custody": custody_record,
             "decode_result": decode_dict,
             "scan_pass_used": scan_pass_used,
             "capture_quality": cq_dict,
             "capture_warnings": capture_warnings,
+            "partial_page_info": partial_page_info,
             "modification_report": mod_dict,
             "enfsi_lr": enfsi_lr,
             "collusion_anomaly": collusion_anomaly,
