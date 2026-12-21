@@ -71,6 +71,59 @@ def _corner_angles_deg(ordered: np.ndarray) -> list[float]:
     return angles
 
 
+def _per_edge_contrast(
+    ordered_small: np.ndarray,
+    gray_small: np.ndarray,
+) -> tuple[list[float], list[float], list[float]] | None:
+    """Measure inside median, outside median, and inside-minus-outside contrast independently for all 4 edges.
+
+    Rejects quads where even a single edge cuts across white paper (e.g. a text line or table border).
+    """
+    sh, sw = gray_small.shape[:2]
+    centroid = ordered_small.mean(axis=0)
+    in_meds: list[float] = []
+    out_meds: list[float] = []
+    contrasts: list[float] = []
+
+    ts = np.linspace(0.12, 0.88, 24, dtype=np.float32)
+    for i in range(4):
+        p0 = ordered_small[i]
+        p1 = ordered_small[(i + 1) % 4]
+        edge = p1 - p0
+        length = float(np.linalg.norm(edge))
+        if length < 12.0:
+            return None
+        # Unit normal pointing outward from quad centroid
+        n_vec = np.array([-edge[1], edge[0]], dtype=np.float32) / length
+        mid = 0.5 * (p0 + p1)
+        if float(np.dot(n_vec, mid - centroid)) < 0.0:
+            n_vec = -n_vec
+
+        pts = p0[None, :] + ts[:, None] * edge[None, :]
+        in_vals: list[float] = []
+        out_vals: list[float] = []
+        for d in (3.0, 6.0):
+            pi = np.round(pts - d * n_vec[None, :]).astype(np.int32)
+            valid = (pi[:, 0] >= 0) & (pi[:, 0] < sw) & (pi[:, 1] >= 0) & (pi[:, 1] < sh)
+            if np.any(valid):
+                in_vals.extend(gray_small[pi[valid, 1], pi[valid, 0]].astype(np.float32).tolist())
+        for d in (3.0, 6.0, 9.0):
+            po = np.round(pts + d * n_vec[None, :]).astype(np.int32)
+            valid = (po[:, 0] >= 0) & (po[:, 0] < sw) & (po[:, 1] >= 0) & (po[:, 1] < sh)
+            if np.any(valid):
+                out_vals.extend(gray_small[po[valid, 1], po[valid, 0]].astype(np.float32).tolist())
+
+        if len(in_vals) < 8 or len(out_vals) < 8:
+            return None
+        im = float(np.median(in_vals))
+        om = float(np.median(out_vals))
+        in_meds.append(im)
+        out_meds.append(om)
+        contrasts.append(im - om)
+
+    return in_meds, out_meds, contrasts
+
+
 def _quad_score(
     pts: np.ndarray,
     img_w: int,
@@ -79,7 +132,7 @@ def _quad_score(
     scale: float = 1.0,
     relaxed: bool = False,
 ) -> float:
-    """Score a candidate document quad using aspect ratio, interior uniformity, edge contrast, angles, and border penalty."""
+    """Score a candidate document quad using per-edge contrast, interior uniformity, aspect ratio, angles, and border penalty."""
     ordered = order_corners(pts)
     area = float(cv2.contourArea(ordered))
     frac = area / float(max(1, img_w * img_h))
@@ -97,7 +150,7 @@ def _quad_score(
     angle_dev = float(np.mean([abs(a - 90.0) for a in angles]))
     angle_score = max(0.0, 1.0 - angle_dev / ang_tol)
 
-    # 2. Short/long aspect ratio: reject outside [0.50, 0.85] (relaxed: [0.44, 0.90]), reward 0.667 or 0.707
+    # 2. Short/long aspect ratio: allow scrolled visible pages up to 1.0, gently reward 0.667 (2:3) / 0.707 (A4)
     w_top = float(np.linalg.norm(ordered[1] - ordered[0]))
     w_bot = float(np.linalg.norm(ordered[2] - ordered[3]))
     h_left = float(np.linalg.norm(ordered[3] - ordered[0]))
@@ -105,11 +158,11 @@ def _quad_score(
     avg_w = max(1.0, 0.5 * (w_top + w_bot))
     avg_h = max(1.0, 0.5 * (h_left + h_right))
     short_long = min(avg_w, avg_h) / max(avg_w, avg_h)
-    lo_asp, hi_asp = (0.44, 0.90) if relaxed else (0.50, 0.85)
-    if not (lo_asp <= short_long <= hi_asp):
+    lo_asp = 0.44 if relaxed else 0.48
+    if not (lo_asp <= short_long <= 1.00):
         return -1.0
     dist_aspect = min(abs(short_long - 0.667), abs(short_long - 0.707))
-    aspect_score = max(0.0, 1.0 - dist_aspect / 0.22)
+    aspect_score = max(0.0, 1.0 - dist_aspect / 0.35)
 
     # 3. Border-touching penalty (discourages quads glued to monitor/photo frame edges)
     margin_x = max(2.0, 0.015 * img_w)
@@ -151,28 +204,28 @@ def _quad_score(
     std_in = float(np.std(interior_vals))
     uniform_score = float(np.clip(1.0 - (0.5 * std_in + 0.5 * iqr_in) / 80.0, 0.0, 1.0))
 
-    # 5. Edge contrast: just inside vs just outside quad perimeter
-    ring_k = max(3, min(9, (short_px // 28) | 1))
-    k_ring = cv2.getStructuringElement(cv2.MORPH_RECT, (ring_k, ring_k))
-    inner_ring = cv2.subtract(mask, cv2.erode(mask, k_ring))
-    outer_ring = cv2.subtract(cv2.dilate(mask, k_ring), mask)
-    in_ring_vals = gray_small[inner_ring == 255]
-    out_ring_vals = gray_small[outer_ring == 255]
-    if in_ring_vals.size < 16 or out_ring_vals.size < 16:
+    # 5. Per-edge contrast: EVERY edge must separate bright page interior from darker outside background
+    edge_stats = _per_edge_contrast(ordered * scale, gray_small)
+    if edge_stats is None:
+        return -1.0
+    _, out_meds, edge_contrasts = edge_stats
+    min_edge_c = float(min(edge_contrasts))
+    mean_edge_c = float(np.mean(edge_contrasts))
+    max_out_med = float(max(out_meds))
+
+    min_c_thr = 12.0 if relaxed else 22.0
+    max_out_thr = 185.0 if relaxed else 172.0
+    if min_edge_c < min_c_thr or max_out_med > max_out_thr:
         return -1.0
 
-    edge_contrast = float(np.median(in_ring_vals)) - float(np.median(out_ring_vals))
-    min_contrast = 8.0 if relaxed else 12.0
-    if edge_contrast < min_contrast:
-        return -1.0
-    contrast_score = float(np.clip(edge_contrast / 95.0, 0.0, 1.0))
+    contrast_score = float(np.clip((0.60 * min_edge_c + 0.40 * mean_edge_c) / 100.0, 0.0, 1.0))
 
     score = (
-        0.24 * aspect_score
-        + 0.24 * contrast_score
+        0.34 * contrast_score
         + 0.22 * (0.55 * bright_score + 0.45 * uniform_score)
-        + 0.18 * angle_score
-        + 0.12 * area_score
+        + 0.16 * angle_score
+        + 0.14 * aspect_score
+        + 0.14 * area_score
         - border_penalty
     )
     return float(score)

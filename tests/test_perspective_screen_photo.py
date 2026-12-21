@@ -182,3 +182,45 @@ def test_capture_quality_gate_warns_small_and_cropped_and_never_unwatermarked_cl
     d3 = r3.json()
     assert d3["capture_warnings"] == []
     assert d3["modification_report"]["document_condition"] == "IMZA_BULUNAMADI"
+    assert d3["decode_result"]["document_condition"] == "IMZA_BULUNAMADI"
+
+    # Verify HTML & JSON custody reports never contain UNWATERMARKED_CLEAN
+    for resp_data in (d1, d2, d3):
+        cid = resp_data["custody"]["case_id"]
+        assert resp_data["decode_result"]["document_condition"] == resp_data["modification_report"]["document_condition"]
+        assert resp_data["custody"]["analysis_params"]["document_condition"] == resp_data["modification_report"]["document_condition"]
+        r_html = client.get(f"/api/custody/{cid}/report")
+        assert r_html.status_code == 200
+        assert "UNWATERMARKED_CLEAN" not in r_html.text
+        r_json = client.get(f"/api/custody/{cid}/report?format=json")
+        assert r_json.status_code == 200
+        assert "UNWATERMARKED_CLEAN" not in r_json.text
+
+
+def test_real_phone_screen_photos_corner_regression() -> None:
+    """Regression test on actual phone-captured laptop screen photos (25 px max per-corner tolerance)."""
+    from pathlib import Path
+    from PIL import Image
+
+    fixtures_dir = Path("tests/fixtures/real_screen_photos")
+    cases = [
+        (
+            "WhatsApp Image 2026-12-21 at 10.36.03 (1).jpeg",
+            [[678.0, 462.0], [1378.0, 450.0], [1338.0, 1235.0], [652.0, 1125.0]],
+        ),
+        (
+            "WhatsApp Image 2026-12-21 at 10.36.03.jpeg",
+            [[540.0, 958.0], [993.0, 968.0], [1015.0, 1445.0], [553.0, 1520.0]],
+        ),
+    ]
+    for fname, expected in cases:
+        p = fixtures_dir / fname
+        assert p.is_file(), f"Missing real photo fixture: {p}"
+        rgb = np.asarray(Image.open(p).convert("RGB"), dtype=np.uint8)
+        detected = order_corners(suggest_document_corners(rgb))
+        gt = order_corners(expected)
+        per_corner_err = np.linalg.norm(detected - gt, axis=1)
+        assert float(per_corner_err.max()) <= 25.0, (
+            f"{fname}: max per-corner error {per_corner_err.max():.1f}px > 25px "
+            f"(per-corner={np.round(per_corner_err, 1).tolist()}, detected={np.round(detected, 1).tolist()})"
+        )

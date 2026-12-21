@@ -485,7 +485,7 @@ class ForensicWatermarkService:
             "enable_deep_scan": bool(enable_deep_scan),
             "scan_pass_used": scan_pass_used,
             "capture_quality_grade": capture_quality.overall_scan_grade,
-            "document_condition": mod_report.document_condition,
+            "document_condition": mod_dict["document_condition"],
             "modification_counts": mod_report.counts,
             "enfsi_log10_lr": enfsi_lr["log10_lr"],
             "enfsi_verbal_scale": enfsi_lr["verbal_scale_tr"],
@@ -514,9 +514,12 @@ class ForensicWatermarkService:
         }
         self.db.insert_custody_record(custody_record)
 
+        decode_dict = decode_res.to_dict()
+        decode_dict["document_condition"] = mod_dict["document_condition"]
+
         return {
             "custody": custody_record,
-            "decode_result": decode_res.to_dict(),
+            "decode_result": decode_dict,
             "scan_pass_used": scan_pass_used,
             "capture_quality": cq_dict,
             "capture_warnings": capture_warnings,
