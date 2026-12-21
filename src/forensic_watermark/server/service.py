@@ -32,7 +32,12 @@ from ..forensics.explainability import (
 )
 from ..forensics.occlusion_detector import apply_exam_annotations, detect_document_modifications
 from ..pipeline.onnx_runtime import DWTDCTEngine, ONNXWatermarkEngine
-from ..pipeline.perspective import order_corners, rectify_document, suggest_document_corners
+from ..pipeline.perspective import (
+    order_corners,
+    rectify_document,
+    suggest_document_corner_candidates,
+    suggest_document_corners,
+)
 from ..pipeline.scanner import adaptive_deep_scan, sift_align_to_reference
 from ..pipeline.tiling import embed_tiled_page
 from .database import ForensicDatabase
@@ -301,8 +306,11 @@ class ForensicWatermarkService:
         rgb = _decode_uploaded_image_bytes(image_bytes)
         h, w = rgb.shape[:2]
 
+        corners_were_supplied = corners is not None
+        candidate_quads: list[list[list[float]]] = []
         if corners is None:
-            corners = [[0.0, 0.0], [float(w - 1), 0.0], [float(w - 1), float(h - 1)], [0.0, float(h - 1)]]
+            candidate_quads = suggest_document_corner_candidates(rgb, max_candidates=4)
+            corners = candidate_quads[0]
 
         ordered = order_corners(corners)
         full_ref = np.array(
@@ -313,7 +321,29 @@ class ForensicWatermarkService:
         is_partial_crop = is_full_frame and (256 <= w <= 1024) and (256 <= h <= 1536) and (w < 980 or h < 1480)
 
         engine = self.resolve_engine(engine_name)
-        if is_partial_crop:
+        referee_hit = False
+        if not corners_were_supplied and len(candidate_quads) > 1 and not is_partial_crop:
+            # Decoder-as-referee: fast decode (deep scan off) across top 3-4 candidate quads
+            for cand_idx, cand_quad in enumerate(candidate_quads[:4]):
+                cand_rect = rectify_document(rgb, cand_quad, output_size=(1024, 1536))
+                cand_dec, cand_pass, cand_qual = adaptive_deep_scan(
+                    rectified_rgb=cand_rect,
+                    block_decoder_fn=engine.decode_tiles,
+                    enable_phase_search=False,
+                    enable_deep_scan=False,
+                )
+                if cand_dec.crc_valid and cand_dec.session_id is not None:
+                    corners = cand_quad
+                    rectified = cand_rect
+                    decode_res = cand_dec
+                    scan_pass_used = f"quad_referee_#{cand_idx + 1}+{cand_pass}"
+                    capture_quality = cand_qual
+                    referee_hit = True
+                    break
+
+        if referee_hit:
+            pass
+        elif is_partial_crop:
             rectified = rgb
             decode_res, scan_pass_used, capture_quality = adaptive_deep_scan(
                 rectified_rgb=rectified,

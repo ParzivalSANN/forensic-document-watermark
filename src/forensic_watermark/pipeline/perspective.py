@@ -1,4 +1,4 @@
-"""4-corner perspective rectification and automatic document quadrilateral suggestion."""
+"""4-corner perspective rectification and moire-robust automatic document quadrilateral detection."""
 
 from __future__ import annotations
 
@@ -47,57 +47,273 @@ def rectify_document(
     return rectified
 
 
-def _quad_score(pts: np.ndarray, img_w: int, img_h: int, gray_small: np.ndarray | None = None, scale: float = 1.0) -> float:
-    area = float(cv2.contourArea(pts.astype(np.float32)))
-    frac = area / float(max(1, img_w * img_h))
-    if not (0.15 <= frac <= 0.97):
-        return -1.0
-    if not cv2.isContourConvex(pts.astype(np.int32)):
-        return -1.0
+def _suppress_moire(gray_small: np.ndarray) -> np.ndarray:
+    """Suppress LCD subpixel moire and fine text noise while preserving crisp page borders."""
+    med = cv2.medianBlur(gray_small, 5)
+    return cv2.bilateralFilter(med, d=7, sigmaColor=50, sigmaSpace=50)
+
+
+def _corner_angles_deg(ordered: np.ndarray) -> list[float]:
+    """Return the 4 interior angles in degrees for an ordered [TL, TR, BR, BL] quadrilateral."""
+    angles: list[float] = []
+    for i in range(4):
+        p_prev = ordered[(i - 1) % 4]
+        p_curr = ordered[i]
+        p_next = ordered[(i + 1) % 4]
+        v1 = p_prev - p_curr
+        v2 = p_next - p_curr
+        n1 = float(np.linalg.norm(v1))
+        n2 = float(np.linalg.norm(v2))
+        if n1 < 1e-4 or n2 < 1e-4:
+            return [0.0, 0.0, 0.0, 0.0]
+        cos_a = float(np.clip(np.dot(v1, v2) / (n1 * n2), -1.0, 1.0))
+        angles.append(float(np.degrees(np.arccos(cos_a))))
+    return angles
+
+
+def _quad_score(
+    pts: np.ndarray,
+    img_w: int,
+    img_h: int,
+    gray_small: np.ndarray | None = None,
+    scale: float = 1.0,
+) -> float:
+    """Score a candidate document quad using aspect ratio, interior uniformity, edge contrast, angles, and border penalty."""
     ordered = order_corners(pts)
+    area = float(cv2.contourArea(ordered))
+    frac = area / float(max(1, img_w * img_h))
+    if not (0.06 <= frac <= 0.96):
+        return -1.0
+    if not cv2.isContourConvex(np.round(ordered).astype(np.int32)):
+        return -1.0
+
+    # 1. Corner angles must be within 90° ± 25° (65°..115°)
+    angles = _corner_angles_deg(ordered)
+    if any(not (65.0 <= a <= 115.0) for a in angles):
+        return -1.0
+    angle_dev = float(np.mean([abs(a - 90.0) for a in angles]))
+    angle_score = max(0.0, 1.0 - angle_dev / 25.0)
+
+    # 2. Short/long aspect ratio: reject outside [0.50, 0.85], reward closeness to 0.667 (2:3) or 0.707 (A4)
     w_top = float(np.linalg.norm(ordered[1] - ordered[0]))
     w_bot = float(np.linalg.norm(ordered[2] - ordered[3]))
     h_left = float(np.linalg.norm(ordered[3] - ordered[0]))
     h_right = float(np.linalg.norm(ordered[2] - ordered[1]))
     avg_w = max(1.0, 0.5 * (w_top + w_bot))
     avg_h = max(1.0, 0.5 * (h_left + h_right))
-    aspect = avg_w / avg_h
-    if not (0.35 <= aspect <= 2.50):
+    short_long = min(avg_w, avg_h) / max(avg_w, avg_h)
+    if not (0.50 <= short_long <= 0.85):
         return -1.0
-    if gray_small is not None:
-        mask = np.zeros(gray_small.shape[:2], dtype=np.uint8)
-        cv2.fillConvexPoly(mask, np.round(ordered * scale).astype(np.int32), 255)
-        inside = gray_small[mask == 255]
-        outside = gray_small[mask == 0]
-        if inside.size < 32 or outside.size < 32:
-            return -1.0
-        if abs(float(np.median(inside)) - float(np.median(outside))) < 25.0:
-            return -1.0
-    return frac
+    dist_aspect = min(abs(short_long - 0.667), abs(short_long - 0.707))
+    aspect_score = max(0.0, 1.0 - dist_aspect / 0.20)
+
+    # 3. Border-touching penalty (discourages quads glued to monitor/photo frame edges)
+    margin_x = max(2.0, 0.015 * img_w)
+    margin_y = max(2.0, 0.015 * img_h)
+    touches = 0
+    for x, y in ordered:
+        if x <= margin_x or x >= (img_w - 1 - margin_x) or y <= margin_y or y >= (img_h - 1 - margin_y):
+            touches += 1
+    border_penalty = 0.22 * (touches / 4.0)
+
+    # 4. Weak area weight
+    area_score = float(np.clip(frac / 0.55, 0.0, 1.0))
+
+    if gray_small is None:
+        return max(0.0, 0.45 * aspect_score + 0.35 * angle_score + 0.20 * area_score - border_penalty)
+
+    sh, sw = gray_small.shape[:2]
+    poly_s = np.round(ordered * scale).astype(np.int32)
+    mask = np.zeros((sh, sw), dtype=np.uint8)
+    cv2.fillConvexPoly(mask, poly_s, 255)
+
+    # Interior uniformity (erode away border band to inspect paper interior)
+    short_px = max(6, int(round(min(avg_w, avg_h) * scale)))
+    erode_k = max(3, min(15, (short_px // 12) | 1))
+    k_in = cv2.getStructuringElement(cv2.MORPH_RECT, (erode_k, erode_k))
+    inner_mask = cv2.erode(mask, k_in)
+    interior_vals = gray_small[inner_mask == 255] if int(np.count_nonzero(inner_mask)) >= 32 else gray_small[mask == 255]
+    if interior_vals.size < 32:
+        return -1.0
+
+    med_in = float(np.median(interior_vals))
+    if med_in < 115.0:
+        return -1.0
+    bright_score = float(np.clip((med_in - 125.0) / 115.0, 0.0, 1.0))
+
+    # Measure interior uniformity via IQR/std (robust to dark text lines on white paper)
+    q75, q25 = np.percentile(interior_vals, [75, 25])
+    iqr_in = float(q75 - q25)
+    std_in = float(np.std(interior_vals))
+    uniform_score = float(np.clip(1.0 - (0.5 * std_in + 0.5 * iqr_in) / 80.0, 0.0, 1.0))
+
+    # 5. Edge contrast: just inside vs just outside quad perimeter
+    ring_k = max(3, min(9, (short_px // 28) | 1))
+    k_ring = cv2.getStructuringElement(cv2.MORPH_RECT, (ring_k, ring_k))
+    inner_ring = cv2.subtract(mask, cv2.erode(mask, k_ring))
+    outer_ring = cv2.subtract(cv2.dilate(mask, k_ring), mask)
+    in_ring_vals = gray_small[inner_ring == 255]
+    out_ring_vals = gray_small[outer_ring == 255]
+    if in_ring_vals.size < 16 or out_ring_vals.size < 16:
+        return -1.0
+
+    edge_contrast = float(np.median(in_ring_vals)) - float(np.median(out_ring_vals))
+    if edge_contrast < 12.0:
+        return -1.0
+    contrast_score = float(np.clip(edge_contrast / 95.0, 0.0, 1.0))
+
+    score = (
+        0.24 * aspect_score
+        + 0.24 * contrast_score
+        + 0.22 * (0.55 * bright_score + 0.45 * uniform_score)
+        + 0.18 * angle_score
+        + 0.12 * area_score
+        - border_penalty
+    )
+    return float(score)
 
 
-def _extract_quad_candidates(binary_mask: np.ndarray, scale: float) -> list[np.ndarray]:
-    contours, _ = cv2.findContours(binary_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    contours = sorted(contours, key=cv2.contourArea, reverse=True)[:5]
+def _extract_quad_candidates(
+    binary_mask: np.ndarray,
+    scale: float,
+    offset_xy: tuple[float, float] = (0.0, 0.0),
+    min_area_frac: float = 0.06,
+) -> list[np.ndarray]:
+    contours, _ = cv2.findContours(binary_mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    mask_area = float(max(1, binary_mask.shape[0] * binary_mask.shape[1]))
+    contours = sorted(contours, key=cv2.contourArea, reverse=True)[:10]
+    ox, oy = offset_xy
     quads: list[np.ndarray] = []
     for cnt in contours:
-        if cv2.contourArea(cnt) < 0.12 * binary_mask.shape[0] * binary_mask.shape[1]:
+        c_area = float(cv2.contourArea(cnt))
+        if c_area < min_area_frac * mask_area or c_area > 0.97 * mask_area:
             continue
         hull = cv2.convexHull(cnt)
         peri = cv2.arcLength(hull, True)
-        for eps in (0.02, 0.035, 0.05):
+        found_poly = False
+        for eps in (0.015, 0.025, 0.04, 0.06):
             approx = cv2.approxPolyDP(hull, eps * peri, True)
             if len(approx) == 4:
-                quads.append(approx.reshape(4, 2).astype(np.float32) / scale)
+                pts = approx.reshape(4, 2).astype(np.float32)
+                pts[:, 0] = (pts[:, 0] + ox) / scale
+                pts[:, 1] = (pts[:, 1] + oy) / scale
+                quads.append(pts)
+                found_poly = True
                 break
-        else:
-            box = cv2.boxPoints(cv2.minAreaRect(hull))
-            quads.append(box.astype(np.float32) / scale)
+        if not found_poly:
+            box = cv2.boxPoints(cv2.minAreaRect(hull)).astype(np.float32)
+            box[:, 0] = (box[:, 0] + ox) / scale
+            box[:, 1] = (box[:, 1] + oy) / scale
+            quads.append(box)
     return quads
 
 
-def suggest_document_corners(image_rgb: np.ndarray) -> list[list[float]]:
-    """Detect document corners when shot on a contrasting background; otherwise keep full frame."""
+def _generate_page_candidates_in_roi(
+    smooth_roi: np.ndarray,
+    scale: float,
+    offset_xy: tuple[float, float] = (0.0, 0.0),
+) -> list[np.ndarray]:
+    """Generate quad candidates from Canny, Otsu, adaptiveThreshold, and bright-paper masks."""
+    k3 = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+    k5 = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
+    k7 = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
+
+    masks: list[np.ndarray] = []
+
+    # 1. Canny edge map (moire-suppressed)
+    edges = cv2.Canny(smooth_roi, 35, 110)
+    masks.append(cv2.morphologyEx(edges, cv2.MORPH_CLOSE, k5))
+
+    # 2. Otsu + morphological opening (plus stronger opening to break thin taskbar/toolbar bridges)
+    _, otsu = cv2.threshold(smooth_roi, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    masks.append(cv2.morphologyEx(otsu, cv2.MORPH_OPEN, k5))
+    masks.append(cv2.morphologyEx(otsu, cv2.MORPH_OPEN, k7))
+
+    # 3. Adaptive threshold (handles uneven illumination, window blinds, and bright taskbar)
+    blk = max(15, min(51, (min(smooth_roi.shape[:2]) // 6) | 1))
+    adap1 = cv2.adaptiveThreshold(
+        smooth_roi, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, blk, -4
+    )
+    masks.append(cv2.morphologyEx(adap1, cv2.MORPH_OPEN, k3))
+    masks.append(cv2.morphologyEx(adap1, cv2.MORPH_OPEN, k5))
+
+    # 4. High-luminance paper threshold (isolates white page inside dark/gray viewer UI)
+    p65 = float(np.percentile(smooth_roi, 65))
+    for thr in (max(145.0, p65), max(170.0, p65 + 15.0)):
+        _, hi = cv2.threshold(smooth_roi, thr, 255, cv2.THRESH_BINARY)
+        masks.append(cv2.morphologyEx(hi, cv2.MORPH_OPEN, k5))
+
+    cands: list[np.ndarray] = []
+    for m in masks:
+        cands.extend(_extract_quad_candidates(m, scale=scale, offset_xy=offset_xy, min_area_frac=0.06))
+    return cands
+
+
+def _find_monitor_rois(smooth_gray: np.ndarray) -> list[tuple[int, int, int, int]]:
+    """Stage 1 of two-stage search: locate likely monitor/screen/viewer ROIs (x0, y0, x1, y1)."""
+    sh, sw = smooth_gray.shape[:2]
+    total_area = float(max(1, sh * sw))
+    rois: list[tuple[int, int, int, int]] = []
+    k7 = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
+
+    # Look for mid-to-dark monitor body or large rectangular screen window
+    _, otsu_dark = cv2.threshold(smooth_gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    edges = cv2.Canny(smooth_gray, 30, 100)
+    closed_edges = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, k7)
+
+    for mask in (cv2.morphologyEx(otsu_dark, cv2.MORPH_CLOSE, k7), closed_edges):
+        cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for cnt in sorted(cnts, key=cv2.contourArea, reverse=True)[:3]:
+            area = float(cv2.contourArea(cnt))
+            if not (0.20 * total_area <= area <= 0.94 * total_area):
+                continue
+            x, y, rw, rh = cv2.boundingRect(cnt)
+            if rw >= int(0.35 * sw) and rh >= int(0.35 * sh):
+                rois.append((x, y, x + rw, y + rh))
+
+    # Also include a central trim ROI (strips top window blinds / bottom desk & taskbar)
+    tx0, tx1 = int(0.06 * sw), int(0.94 * sw)
+    ty0, ty1 = int(0.08 * sh), int(0.92 * sh)
+    if (tx1 - tx0) >= 64 and (ty1 - ty0) >= 64:
+        rois.append((tx0, ty0, tx1, ty1))
+
+    # Deduplicate similar ROIs
+    unique: list[tuple[int, int, int, int]] = []
+    for r in rois:
+        if not any(
+            abs(r[0] - u[0]) < 12 and abs(r[1] - u[1]) < 12 and abs(r[2] - u[2]) < 12 and abs(r[3] - u[3]) < 12
+            for u in unique
+        ):
+            unique.append(r)
+    return unique[:3]
+
+
+def _dedup_ranked_quads(
+    scored: list[tuple[float, np.ndarray]],
+    img_w: int,
+    img_h: int,
+    max_candidates: int,
+) -> list[list[list[float]]]:
+    diag = float(np.hypot(img_w, img_h))
+    min_dist = 0.025 * diag
+    kept: list[np.ndarray] = []
+    for _, quad in sorted(scored, key=lambda x: x[0], reverse=True):
+        ordered = order_corners(quad)
+        ordered[:, 0] = np.clip(ordered[:, 0], 0.0, float(img_w - 1))
+        ordered[:, 1] = np.clip(ordered[:, 1], 0.0, float(img_h - 1))
+        if any(float(np.mean(np.linalg.norm(ordered - prev, axis=1))) < min_dist for prev in kept):
+            continue
+        kept.append(ordered)
+        if len(kept) >= max_candidates:
+            break
+    return [[[round(float(x), 1), round(float(y), 1)] for x, y in q] for q in kept]
+
+
+def suggest_document_corner_candidates(
+    image_rgb: np.ndarray,
+    max_candidates: int = 4,
+) -> list[list[list[float]]]:
+    """Return top-K ranked document quadrilateral candidates (moire-robust, two-stage search)."""
     h, w = image_rgb.shape[:2]
     full_frame = [
         [0.0, 0.0],
@@ -107,12 +323,15 @@ def suggest_document_corners(image_rgb: np.ndarray) -> list[list[float]]:
     ]
 
     try:
-        scale = min(1.0, 800.0 / max(h, w))
-        small = cv2.resize(image_rgb, (int(w * scale), int(h * scale))) if scale < 1.0 else image_rgb
+        # 1/4 downscale for real high-res photos to suppress LCD moire; keep small synthetic scenes readable
+        scale = 0.25 if max(h, w) >= 1000 else min(1.0, 500.0 / float(max(h, w)))
+        sw = max(64, int(round(w * scale)))
+        sh = max(64, int(round(h * scale)))
+        small = cv2.resize(image_rgb, (sw, sh), interpolation=cv2.INTER_AREA) if scale < 1.0 else image_rgb
         gray = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
 
         # If outer page border is already bright and uniform (scanned doc, screenshot, yellowed photo), keep full frame
-        pad = min(16, max(4, min(gray.shape[:2]) // 20))
+        pad = min(16, max(4, min(sh, sw) // 20))
         border = np.concatenate([
             gray[:pad, :].ravel(),
             gray[-pad:, :].ravel(),
@@ -120,38 +339,34 @@ def suggest_document_corners(image_rgb: np.ndarray) -> list[list[float]]:
             gray[:, -pad:].ravel(),
         ])
         if float(np.median(border)) >= 175.0 and float(np.std(border)) < 38.0:
-            return full_frame
+            return [full_frame]
 
-        blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+        smooth = _suppress_moire(gray)
 
-        # Pass 1: Morphological Canny edge map
-        edges = cv2.Canny(blurred, 50, 150)
-        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
-        closed = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, kernel)
+        # Stage 1 + 2: full-frame candidates + monitor/window ROI inner-page candidates
+        raw_candidates: list[np.ndarray] = _generate_page_candidates_in_roi(smooth, scale=scale, offset_xy=(0.0, 0.0))
+        for x0, y0, x1, y1 in _find_monitor_rois(smooth):
+            roi = smooth[y0:y1, x0:x1]
+            if roi.shape[0] >= 48 and roi.shape[1] >= 48:
+                raw_candidates.extend(
+                    _generate_page_candidates_in_roi(roi, scale=scale, offset_xy=(float(x0), float(y0)))
+                )
 
-        # Pass 2: Bright-screen / white-paper Otsu mask (and inverted for dark-mode windows)
-        _, otsu = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-        otsu_clean = cv2.morphologyEx(otsu, cv2.MORPH_OPEN, kernel)
-        otsu_inv = cv2.bitwise_not(otsu_clean)
+        scored: list[tuple[float, np.ndarray]] = []
+        for cand in raw_candidates:
+            sc = _quad_score(cand, w, h, gray_small=smooth, scale=scale)
+            if sc > 0.0:
+                scored.append((sc, cand))
 
-        candidates: list[np.ndarray] = []
-        for mask in (closed, otsu_clean, otsu_inv):
-            candidates.extend(_extract_quad_candidates(mask, scale))
-
-        best_score = -1.0
-        best_pts: np.ndarray | None = None
-        for cand in candidates:
-            sc = _quad_score(cand, w, h, gray_small=gray, scale=scale)
-            if sc > best_score:
-                best_score = sc
-                best_pts = cand
-
-        if best_pts is not None:
-            ordered = order_corners(best_pts)
-            ordered[:, 0] = np.clip(ordered[:, 0], 0.0, float(w - 1))
-            ordered[:, 1] = np.clip(ordered[:, 1], 0.0, float(h - 1))
-            return [[round(float(x), 1), round(float(y), 1)] for x, y in ordered]
+        ranked = _dedup_ranked_quads(scored, w, h, max_candidates=max_candidates)
+        if ranked:
+            return ranked
     except Exception:
         pass
 
-    return full_frame
+    return [full_frame]
+
+
+def suggest_document_corners(image_rgb: np.ndarray) -> list[list[float]]:
+    """Detect top-scoring document corners when shot on a contrasting background; otherwise keep full frame."""
+    return suggest_document_corner_candidates(image_rgb, max_candidates=1)[0]
