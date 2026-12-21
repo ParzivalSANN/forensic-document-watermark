@@ -14,5 +14,6 @@ __pycache__/
 *.sqlite3
 models/onnx/*.onnx
 !models/onnx/.gitkeep
+models/onnx_eski/
 Claude
 *.egg-info/

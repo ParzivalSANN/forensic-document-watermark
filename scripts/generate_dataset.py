@@ -22,13 +22,14 @@ def main() -> None:
     parser.add_argument("--multi-domain", action="store_true", help="Include multi-domain document themes")
     args = parser.parse_args()
 
-    gen = SyntheticDocumentGenerator(multi_domain=args.multi_domain)
+    gen = SyntheticDocumentGenerator()
     counts = gen.generate_dataset_to_disk(
         output_dir=args.output_dir,
         num_pages=args.num_pages,
         blocks_per_page=args.blocks_per_page,
         tile_size=args.tile_size,
         seed=args.seed,
+        multi_domain=args.multi_domain,
     )
     print(f"Generated dataset in {args.output_dir}: {counts}")
 
