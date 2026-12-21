@@ -412,6 +412,40 @@ class ForensicWatermarkService:
             crc_valid=decode_res.crc_valid,
             recovered_session_id=decode_res.session_id,
         )
+        # Capture-quality gate: measure actual page pixel width & aspect ratio in the source photo
+        final_ordered = order_corners(corners)
+        page_w_px = 0.5 * (
+            float(np.linalg.norm(final_ordered[1] - final_ordered[0]))
+            + float(np.linalg.norm(final_ordered[2] - final_ordered[3]))
+        )
+        page_h_px = 0.5 * (
+            float(np.linalg.norm(final_ordered[3] - final_ordered[0]))
+            + float(np.linalg.norm(final_ordered[2] - final_ordered[1]))
+        )
+        page_aspect = page_h_px / max(1.0, page_w_px)
+
+        capture_warnings: list[str] = []
+        if page_w_px < 500.0:
+            capture_warnings.append(
+                f"Sayfa fotoğrafta çok küçük (~{int(round(page_w_px))} px). Yaklaşıp tekrar çekin."
+            )
+        if page_h_px >= page_w_px * 0.75 and (page_aspect < 1.28 or page_aspect > 1.75):
+            capture_warnings.append(
+                "Sayfa kırpık görünüyor (kaydırılmış PDF veya görev çubuğu). Sayfanın tamamını gösterip tekrar çekin."
+            )
+
+        cq_dict = capture_quality.to_dict()
+        cq_dict["page_width_px"] = round(page_w_px, 1)
+        cq_dict["page_height_px"] = round(page_h_px, 1)
+        cq_dict["page_aspect_ratio"] = round(page_aspect, 3)
+        cq_dict["capture_warnings"] = capture_warnings
+
+        mod_dict = mod_report.to_dict()
+        if not decode_res.crc_valid:
+            if capture_warnings or capture_quality.overall_scan_grade == "LOW":
+                mod_dict["document_condition"] = "OKUNAMADI_YETERSIZ_KALITE"
+            elif mod_dict.get("document_condition") == "UNWATERMARKED_CLEAN":
+                mod_dict["document_condition"] = "IMZA_BULUNAMADI"
         enfsi_lr = compute_enfsi_likelihood_ratio(
             crc_valid=decode_res.crc_valid,
             theoretical_pfa=decode_res.theoretical_pfa,
@@ -484,8 +518,9 @@ class ForensicWatermarkService:
             "custody": custody_record,
             "decode_result": decode_res.to_dict(),
             "scan_pass_used": scan_pass_used,
-            "capture_quality": capture_quality.to_dict(),
-            "modification_report": mod_report.to_dict(),
+            "capture_quality": cq_dict,
+            "capture_warnings": capture_warnings,
+            "modification_report": mod_dict,
             "enfsi_lr": enfsi_lr,
             "collusion_anomaly": collusion_anomaly,
             "matched_access_log": matched_log,

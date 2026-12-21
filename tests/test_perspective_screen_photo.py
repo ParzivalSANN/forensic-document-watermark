@@ -78,3 +78,107 @@ def test_screen_photo_with_blinds_taskbar_and_moire_corner_accuracy() -> None:
 
     cands = suggest_document_corner_candidates(scene, max_candidates=4)
     assert 1 <= len(cands) <= 4
+
+
+def test_distant_angled_laptop_screen_small_page_does_not_fallback_to_full_frame() -> None:
+    """Distant/angled laptop photo where screen is ~24% and white page is ~14% of frame with blinds & desk."""
+    rng = np.random.default_rng(77)
+    h, w = 1600, 1200
+    # Wood desk / room background
+    scene = np.full((h, w, 3), 68, dtype=np.uint8)
+    # Bright window blinds stripes across top third
+    for y in range(10, 380, 30):
+        scene[y : y + 16, 20 : w - 20] = 236
+    # Bright laptop keyboard/palmrest deck below screen
+    scene[1120:1420, 190:1060] = 148
+
+    # Angled dark laptop lid/bezel (~26% of frame)
+    bezel_pts = np.array([[260, 420], [970, 470], [935, 1115], [225, 1085]], dtype=np.int32)
+    cv2.fillConvexPoly(scene, bezel_pts, (28, 30, 34))
+
+    # Inner dark-gray PDF viewer screen inside bezel (~20% of frame)
+    screen_pts = np.array([[295, 455], [935, 498], [905, 1082], [262, 1054]], dtype=np.int32)
+    cv2.fillConvexPoly(scene, screen_pts, (62, 65, 72))
+
+    # White document page inside the angled laptop screen (~13% of total frame, ~380x550 px)
+    page_w, page_h = 380, 560
+    page = np.full((page_h, page_w, 3), 244, dtype=np.uint8)
+    for ly in range(48, page_h - 48, 26):
+        ln = int(rng.integers(int(page_w * 0.50), int(page_w * 0.85)))
+        page[ly : ly + 4, 34 : 34 + ln] = 44
+
+    src_pts = np.array(
+        [[0.0, 0.0], [page_w - 1.0, 0.0], [page_w - 1.0, page_h - 1.0], [0.0, page_h - 1.0]],
+        dtype=np.float32,
+    )
+    true_corners = np.array(
+        [[420.0, 488.0], [798.0, 512.0], [776.0, 1054.0], [398.0, 1032.0]],
+        dtype=np.float32,
+    )
+    M = cv2.getPerspectiveTransform(src_pts, true_corners)
+    warped = cv2.warpPerspective(page, M, (w, h))
+    pmask = cv2.warpPerspective(np.full((page_h, page_w), 255, dtype=np.uint8), M, (w, h))
+    scene[pmask > 128] = warped[pmask > 128]
+
+    detected = order_corners(suggest_document_corners(scene))
+    full_frame = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], dtype=np.float32)
+    assert float(np.mean(np.linalg.norm(detected - full_frame, axis=1))) > 80.0, "Fell back to full_frame!"
+    mean_err = float(np.mean(np.linalg.norm(detected - order_corners(true_corners), axis=1)))
+    assert mean_err < 15.0, f"Distant angled laptop page corner error too high: {mean_err:.2f}px, detected={detected.tolist()}"
+
+
+def test_capture_quality_gate_warns_small_and_cropped_and_never_unwatermarked_clean(tmp_path) -> None:
+    import io
+    import json
+    from fastapi.testclient import TestClient
+    from PIL import Image
+    from forensic_watermark.server.app import create_app
+
+    app = create_app(db_path=tmp_path / "test_qgate.db")
+    client = TestClient(app)
+
+    def _to_png(arr: np.ndarray) -> bytes:
+        b = io.BytesIO()
+        Image.fromarray(arr).save(b, format="PNG")
+        return b.getvalue()
+
+    # 1) Small page (~340 px wide) -> small-page warning + OKUNAMADI_YETERSIZ_KALITE
+    small_page = np.full((510, 340, 3), 244, dtype=np.uint8)
+    small_page[80:400, 40:300] = 40
+    r1 = client.post(
+        "/api/analyze/forensic",
+        files={"file": ("small.png", _to_png(small_page), "image/png")},
+        data={"analyst_id": "test", "engine": "auto", "enable_deep_scan": "false"},
+    )
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert any("çok küçük" in msg for msg in d1["capture_warnings"])
+    assert d1["modification_report"]["document_condition"] == "OKUNAMADI_YETERSIZ_KALITE"
+    assert d1["modification_report"]["document_condition"] != "UNWATERMARKED_CLEAN"
+
+    # 2) Cropped/scrolled page (aspect ~1.1 instead of 1.5) -> cropped warning + OKUNAMADI_YETERSIZ_KALITE
+    cropped_page = np.full((1120, 1024, 3), 244, dtype=np.uint8)
+    cropped_page[120:980, 100:900] = 45
+    r2 = client.post(
+        "/api/analyze/forensic",
+        files={"file": ("cropped.png", _to_png(cropped_page), "image/png")},
+        data={"analyst_id": "test", "engine": "auto", "enable_deep_scan": "false"},
+    )
+    assert r2.status_code == 200
+    d2 = r2.json()
+    assert any("kırpık görünüyor" in msg for msg in d2["capture_warnings"])
+    assert d2["modification_report"]["document_condition"] == "OKUNAMADI_YETERSIZ_KALITE"
+
+    # 3) Good-quality full-size unwatermarked page -> no quality warnings, IMZA_BULUNAMADI (never UNWATERMARKED_CLEAN)
+    clean_full = np.full((1536, 1024, 3), 245, dtype=np.uint8)
+    for y in range(180, 1300, 45):
+        clean_full[y : y + 6, 120:880] = 35
+    r3 = client.post(
+        "/api/analyze/forensic",
+        files={"file": ("clean_full.png", _to_png(clean_full), "image/png")},
+        data={"analyst_id": "test", "engine": "auto", "enable_deep_scan": "false"},
+    )
+    assert r3.status_code == 200
+    d3 = r3.json()
+    assert d3["capture_warnings"] == []
+    assert d3["modification_report"]["document_condition"] == "IMZA_BULUNAMADI"

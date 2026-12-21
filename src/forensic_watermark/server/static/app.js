@@ -897,6 +897,8 @@ function humanConditionLabel(code) {
   if (code === 'ANNOTATED') return { label: 'Üzerine Yazı / Not Eklenmiş', cls: 'warn' };
   if (code === 'PARTIALLY_REDACTED_VERIFIED') return { label: 'Kısmen Sansürlü (Doğrulandı)', cls: 'warn' };
   if (code === 'TAMPERED_OR_HEAVILY_OCCLUDED') return { label: 'Ağır Bozma / Kapatma Var', cls: 'danger' };
+  if (code === 'OKUNAMADI_YETERSIZ_KALITE') return { label: 'Okunamadı (Yetersiz Çekim Kalitesi)', cls: 'warn' };
+  if (code === 'IMZA_BULUNAMADI' || code === 'UNWATERMARKED_CLEAN') return { label: 'İmza Bulunamadı', cls: 'danger' };
   return { label: code || 'Bilinmiyor', cls: '' };
 }
 
@@ -924,6 +926,7 @@ function renderForensicResults(data) {
   ringFg.style.strokeDashoffset = String(circ * (1 - score / 100));
   $('resRingText').textContent = `%${score}`;
 
+  const warnings = data.capture_warnings || (data.capture_quality && data.capture_quality.capture_warnings) || [];
   if (isDefinite) {
     hero.classList.add('ok');
     badge.classList.add('ok');
@@ -938,13 +941,20 @@ function renderForensicResults(data) {
     ringFg.style.stroke = '#8F4A00';
     $('resHeroTitle').textContent = 'Olası Eşleşme';
     $('resHeroSub').textContent = 'Kısıtlı sayıda blokta gizli imza okundu; doğrulama sağlandı.';
+  } else if (warnings.length > 0) {
+    hero.classList.add('warn');
+    badge.classList.add('warn');
+    badge.textContent = 'Yetersiz Kalite';
+    ringFg.style.stroke = '#8F4A00';
+    $('resHeroTitle').textContent = 'Çekim Kalitesi Yetersiz';
+    $('resHeroSub').textContent = warnings.join(' ');
   } else {
     hero.classList.add('danger');
     badge.classList.add('danger');
     badge.textContent = 'İmza Yok';
     ringFg.style.stroke = '#991B1B';
     $('resHeroTitle').textContent = 'Gizli İmza Bulunamadı';
-    $('resHeroSub').textContent = 'Belge imzalanmamış olabilir veya geri dönülmez biçimde bozulmuş (örneğin 1-bit fotokopi / 2 kişi birleştirme).';
+    $('resHeroSub').textContent = 'Belgede geçerli bir gizli oturum imzası bulunamadı.';
   }
 
   const attr = data.attribution || null;
@@ -1011,7 +1021,8 @@ function renderForensicResults(data) {
   $('resEnfsiTech').textContent = `log10(LR) = ${lr.log10_lr ?? 0} (${lr.verbal_scale_tr ?? 'Yok'})`;
   $('resPfa').textContent = Number(dec.theoretical_pfa).toExponential(2);
   const cq = data.capture_quality || {};
-  $('resScanTech').textContent = `${data.scan_pass_used || 'pass0'} · Kalite: ${cq.overall_scan_grade || 'Bilinmiyor'} · ${Math.round(dec.elapsed_ms)} ms`;
+  const pxInfo = cq.page_width_px ? ` · Sayfa: ~${Math.round(cq.page_width_px)}×${Math.round(cq.page_height_px || 0)} px` : '';
+  $('resScanTech').textContent = `${data.scan_pass_used || 'pass0'} · Kalite: ${cq.overall_scan_grade || 'Bilinmiyor'}${pxInfo} · ${Math.round(dec.elapsed_ms)} ms`;
 
   $('btnOpenReportHtml').href = `/api/custody/${encodeURIComponent(cust.case_id)}/report`;
   $('btnOpenReportJson').href = `/api/custody/${encodeURIComponent(cust.case_id)}/report?format=json`;

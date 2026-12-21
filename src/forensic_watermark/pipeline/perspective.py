@@ -77,24 +77,27 @@ def _quad_score(
     img_h: int,
     gray_small: np.ndarray | None = None,
     scale: float = 1.0,
+    relaxed: bool = False,
 ) -> float:
     """Score a candidate document quad using aspect ratio, interior uniformity, edge contrast, angles, and border penalty."""
     ordered = order_corners(pts)
     area = float(cv2.contourArea(ordered))
     frac = area / float(max(1, img_w * img_h))
-    if not (0.06 <= frac <= 0.96):
+    min_frac = 0.025 if not relaxed else 0.02
+    if not (min_frac <= frac <= 0.96):
         return -1.0
     if not cv2.isContourConvex(np.round(ordered).astype(np.int32)):
         return -1.0
 
-    # 1. Corner angles must be within 90° ± 25° (65°..115°)
+    # 1. Corner angles must be within 90° ± 25° (relaxed: 90° ± 35° for strong perspective tilt)
+    ang_tol = 35.0 if relaxed else 25.0
     angles = _corner_angles_deg(ordered)
-    if any(not (65.0 <= a <= 115.0) for a in angles):
+    if any(not (90.0 - ang_tol <= a <= 90.0 + ang_tol) for a in angles):
         return -1.0
     angle_dev = float(np.mean([abs(a - 90.0) for a in angles]))
-    angle_score = max(0.0, 1.0 - angle_dev / 25.0)
+    angle_score = max(0.0, 1.0 - angle_dev / ang_tol)
 
-    # 2. Short/long aspect ratio: reject outside [0.50, 0.85], reward closeness to 0.667 (2:3) or 0.707 (A4)
+    # 2. Short/long aspect ratio: reject outside [0.50, 0.85] (relaxed: [0.44, 0.90]), reward 0.667 or 0.707
     w_top = float(np.linalg.norm(ordered[1] - ordered[0]))
     w_bot = float(np.linalg.norm(ordered[2] - ordered[3]))
     h_left = float(np.linalg.norm(ordered[3] - ordered[0]))
@@ -102,10 +105,11 @@ def _quad_score(
     avg_w = max(1.0, 0.5 * (w_top + w_bot))
     avg_h = max(1.0, 0.5 * (h_left + h_right))
     short_long = min(avg_w, avg_h) / max(avg_w, avg_h)
-    if not (0.50 <= short_long <= 0.85):
+    lo_asp, hi_asp = (0.44, 0.90) if relaxed else (0.50, 0.85)
+    if not (lo_asp <= short_long <= hi_asp):
         return -1.0
     dist_aspect = min(abs(short_long - 0.667), abs(short_long - 0.707))
-    aspect_score = max(0.0, 1.0 - dist_aspect / 0.20)
+    aspect_score = max(0.0, 1.0 - dist_aspect / 0.22)
 
     # 3. Border-touching penalty (discourages quads glued to monitor/photo frame edges)
     margin_x = max(2.0, 0.015 * img_w)
@@ -158,7 +162,8 @@ def _quad_score(
         return -1.0
 
     edge_contrast = float(np.median(in_ring_vals)) - float(np.median(out_ring_vals))
-    if edge_contrast < 12.0:
+    min_contrast = 8.0 if relaxed else 12.0
+    if edge_contrast < min_contrast:
         return -1.0
     contrast_score = float(np.clip(edge_contrast / 95.0, 0.0, 1.0))
 
@@ -245,33 +250,57 @@ def _generate_page_candidates_in_roi(
 
     cands: list[np.ndarray] = []
     for m in masks:
-        cands.extend(_extract_quad_candidates(m, scale=scale, offset_xy=offset_xy, min_area_frac=0.06))
+        cands.extend(_extract_quad_candidates(m, scale=scale, offset_xy=offset_xy, min_area_frac=0.025))
     return cands
 
 
 def _find_monitor_rois(smooth_gray: np.ndarray) -> list[tuple[int, int, int, int]]:
-    """Stage 1 of two-stage search: locate likely monitor/screen/viewer ROIs (x0, y0, x1, y1)."""
+    """Stage 1 of two-stage search: locate monitor/laptop screen ROIs (down to ~10% of frame, even tilted)."""
     sh, sw = smooth_gray.shape[:2]
     total_area = float(max(1, sh * sw))
     rois: list[tuple[int, int, int, int]] = []
+    k5 = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
     k7 = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
 
-    # Look for mid-to-dark monitor body or large rectangular screen window
+    # 1. Dark laptop/monitor bezel contours (and bright inner screen regions via RETR_CCOMP)
     _, otsu_dark = cv2.threshold(smooth_gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    p45 = float(np.percentile(smooth_gray, 45))
+    _, low_dark = cv2.threshold(smooth_gray, min(115.0, max(55.0, p45)), 255, cv2.THRESH_BINARY_INV)
     edges = cv2.Canny(smooth_gray, 30, 100)
     closed_edges = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, k7)
 
-    for mask in (cv2.morphologyEx(otsu_dark, cv2.MORPH_CLOSE, k7), closed_edges):
-        cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        for cnt in sorted(cnts, key=cv2.contourArea, reverse=True)[:3]:
+    for mask in (
+        cv2.morphologyEx(otsu_dark, cv2.MORPH_CLOSE, k7),
+        cv2.morphologyEx(low_dark, cv2.MORPH_CLOSE, k5),
+        closed_edges,
+    ):
+        cnts, _ = cv2.findContours(mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+        for cnt in sorted(cnts, key=cv2.contourArea, reverse=True)[:6]:
             area = float(cv2.contourArea(cnt))
-            if not (0.20 * total_area <= area <= 0.94 * total_area):
+            if not (0.08 * total_area <= area <= 0.94 * total_area):
                 continue
             x, y, rw, rh = cv2.boundingRect(cnt)
-            if rw >= int(0.35 * sw) and rh >= int(0.35 * sh):
+            if rw >= int(0.20 * sw) and rh >= int(0.18 * sh):
                 rois.append((x, y, x + rw, y + rh))
 
-    # Also include a central trim ROI (strips top window blinds / bottom desk & taskbar)
+    # 2. Bright screen/page cluster surrounded by darker laptop bezel (works when screen is ~10-25% of frame)
+    _, hi_mask = cv2.threshold(smooth_gray, max(135.0, float(np.percentile(smooth_gray, 72))), 255, cv2.THRESH_BINARY)
+    hi_clean = cv2.morphologyEx(hi_mask, cv2.MORPH_OPEN, k5)
+    cnts_hi, _ = cv2.findContours(hi_clean, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    for cnt in sorted(cnts_hi, key=cv2.contourArea, reverse=True)[:5]:
+        area = float(cv2.contourArea(cnt))
+        if not (0.04 * total_area <= area <= 0.70 * total_area):
+            continue
+        x, y, rw, rh = cv2.boundingRect(cnt)
+        # Expand slightly to include surrounding bezel context for clean edge contrast
+        pad_x = max(8, int(0.18 * rw))
+        pad_y = max(8, int(0.18 * rh))
+        x0, y0 = max(0, x - pad_x), max(0, y - pad_y)
+        x1, y1 = min(sw, x + rw + pad_x), min(sh, y + rh + pad_y)
+        if (x1 - x0) >= 48 and (y1 - y0) >= 48:
+            rois.append((x0, y0, x1, y1))
+
+    # 3. Central trim ROI (strips top window blinds / bottom desk)
     tx0, tx1 = int(0.06 * sw), int(0.94 * sw)
     ty0, ty1 = int(0.08 * sh), int(0.92 * sh)
     if (tx1 - tx0) >= 64 and (ty1 - ty0) >= 64:
@@ -281,11 +310,11 @@ def _find_monitor_rois(smooth_gray: np.ndarray) -> list[tuple[int, int, int, int
     unique: list[tuple[int, int, int, int]] = []
     for r in rois:
         if not any(
-            abs(r[0] - u[0]) < 12 and abs(r[1] - u[1]) < 12 and abs(r[2] - u[2]) < 12 and abs(r[3] - u[3]) < 12
+            abs(r[0] - u[0]) < 14 and abs(r[1] - u[1]) < 14 and abs(r[2] - u[2]) < 14 and abs(r[3] - u[3]) < 14
             for u in unique
         ):
             unique.append(r)
-    return unique[:3]
+    return unique[:6]
 
 
 def _dedup_ranked_quads(
@@ -354,9 +383,16 @@ def suggest_document_corner_candidates(
 
         scored: list[tuple[float, np.ndarray]] = []
         for cand in raw_candidates:
-            sc = _quad_score(cand, w, h, gray_small=smooth, scale=scale)
+            sc = _quad_score(cand, w, h, gray_small=smooth, scale=scale, relaxed=False)
             if sc > 0.0:
                 scored.append((sc, cand))
+
+        # Before falling back to full_frame, try relaxed perspective/angle tolerances for distant angled screens
+        if not scored:
+            for cand in raw_candidates:
+                sc = _quad_score(cand, w, h, gray_small=smooth, scale=scale, relaxed=True)
+                if sc > 0.0:
+                    scored.append((sc, cand))
 
         ranked = _dedup_ranked_quads(scored, w, h, max_candidates=max_candidates)
         if ranked:
