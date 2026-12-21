@@ -548,6 +548,15 @@ def partial_page_scale_offset_search(
     best_img: np.ndarray | None = None
     best_rank: tuple[int, float, int] = (-1, -1.0, -999)
 
+    def _is_accepted(res: ForensicDecodeResult | None) -> bool:
+        return bool(
+            res is not None
+            and res.crc_valid
+            and res.bch_valid
+            and res.session_id is not None
+            and res.tiles_valid_consensus >= 2
+        )
+
     def _try_candidate(img: np.ndarray, dx: int, dy: int) -> ForensicDecodeResult | None:
         h, w = img.shape[:2]
         if (h - dy) < tile_size or (w - dx) < tile_size:
@@ -560,7 +569,7 @@ def partial_page_scale_offset_search(
             enable_phase_search=False,
             occlusion_aware=True,
         )
-        if res.crc_valid and res.session_id is not None:
+        if _is_accepted(res):
             return res
         return None
 
@@ -597,8 +606,8 @@ def partial_page_scale_offset_search(
         max_dx = min(32, max(1, nw - tile_size + 1))
         dx_cands = [0] + [d for d in (16,) if d < max_dx]
 
-        # 1) Try prioritized offsets directly first (instant hit when top/bottom edge is exact)
-        for dy in ordered_dys[:2]:
+        # 1) Try prioritized offset directly first (instant hit when top/bottom edge is exact)
+        for dy in ordered_dys[:1]:
             res = _try_candidate(scaled, 0, dy)
             if res is not None:
                 rank = (res.tiles_valid_consensus, res.confidence_score, -res.bch_errors_corrected)
@@ -608,50 +617,45 @@ def partial_page_scale_offset_search(
                 if res.tiles_valid_consensus >= max(3, res.tiles_total // 2):
                     return best_res, best_label, best_img
 
-        # 2) Coarse-to-fine vertical + small horizontal sweep (32px -> 16px refinement)
-        # First score all coarse dy using a single batched tile decode on the center tile
+        # 2) Coarse-to-fine vertical + small horizontal sweep (32px batched probe -> top-1 peak + 16px refinement)
         center_x = max(0, (nw - tile_size) // 2)
         probe_tiles: list[np.ndarray] = []
-        probe_coords: list[tuple[int, int]] = []
-        for dy in range(0, max_dy, 16):
+        probe_coords: list[int] = []
+        for dy in range(0, max_dy, 32):
             if dy + tile_size <= nh:
                 probe_tiles.append(scaled[dy : dy + tile_size, center_x : center_x + tile_size])
-                probe_coords.append((0, dy))
+                probe_coords.append(dy)
         if probe_tiles:
             probe_logits = _decode_tiles_batched(np.stack(probe_tiles, axis=0), block_decoder_fn)
             probe_scores = np.mean(np.abs(probe_logits), axis=1)
-            top_indices = np.argsort(probe_scores)[::-1][:4]
-            top_dys = [probe_coords[int(idx)][1] for idx in top_indices]
+            best_probe_idx = int(np.argmax(probe_scores))
+            top_dys = [probe_coords[best_probe_idx]]
+            best_probe_score = float(probe_scores[best_probe_idx])
         else:
-            top_dys = ordered_dys[:4]
+            top_dys = ordered_dys[:1]
+            best_probe_score = 0.0
 
+        tried_dy: set[int] = set(ordered_dys[:1])
         for dy in top_dys:
-            for dx in dx_cands:
-                res = _try_candidate(scaled, dx, dy)
-                if res is not None:
-                    rank = (res.tiles_valid_consensus, res.confidence_score, -res.bch_errors_corrected)
-                    if rank > best_rank:
-                        best_rank, best_res, best_img = rank, res, scaled
-                        best_label = f"partial_scale_{sc:.2f}_dx{dx}_dy{dy}"
-            # Also try +/- 8px fine refinement around top_dy
-            for fine_dy in (dy - 8, dy + 8):
-                if 0 <= fine_dy < max_dy:
-                    res = _try_candidate(scaled, 0, fine_dy)
+            cand_list = (dy, dy - 16, dy + 16) if best_probe_score >= 2.2 else (dy,)
+            for cand_dy in cand_list:
+                if 0 <= cand_dy < max_dy and cand_dy not in tried_dy:
+                    tried_dy.add(cand_dy)
+                    res = _try_candidate(scaled, 0, cand_dy)
                     if res is not None:
                         rank = (res.tiles_valid_consensus, res.confidence_score, -res.bch_errors_corrected)
                         if rank > best_rank:
                             best_rank, best_res, best_img = rank, res, scaled
-                            best_label = f"partial_scale_{sc:.2f}_dy{fine_dy}"
-
-        # 3) If still no hit at this scale, try subcell_cyclic_phase_search on the scaled partial page
-        if best_res is None:
-            sub_res, sub_name = subcell_cyclic_phase_search(
-                scaled, block_decoder_fn=block_decoder_fn, tile_size=tile_size
-            )
-            if sub_res is not None:
-                rank = (sub_res.tiles_valid_consensus, sub_res.confidence_score, -sub_res.bch_errors_corrected)
-                if rank > best_rank:
-                    best_rank, best_res, best_img = rank, sub_res, scaled
-                    best_label = f"partial_scale_{sc:.2f}_{sub_name}"
+                            best_label = f"partial_scale_{sc:.2f}_dy{cand_dy}"
+                        if res.tiles_valid_consensus >= max(3, res.tiles_total // 2):
+                            return best_res, best_label, best_img
+            # Small horizontal offset check at top vertical peak when signal energy is elevated
+            if len(dx_cands) > 1 and best_probe_score >= 2.2:
+                res = _try_candidate(scaled, dx_cands[1], dy)
+                if res is not None:
+                    rank = (res.tiles_valid_consensus, res.confidence_score, -res.bch_errors_corrected)
+                    if rank > best_rank:
+                        best_rank, best_res, best_img = rank, res, scaled
+                        best_label = f"partial_scale_{sc:.2f}_dx{dx_cands[1]}_dy{dy}"
 
     return best_res, best_label, best_img

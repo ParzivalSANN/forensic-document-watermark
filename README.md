@@ -50,3 +50,15 @@ Tarayıcıda `http://127.0.0.1:8000` adresini açın. `models/onnx/` altında e�
 
 - Eğitim not defteri: `notebooks/01_colab_train_watermark.ipynb`
 - Deney, ablasyon ve yanlış pozitif analizi: `notebooks/02_experiments_ablations_eval.ipynb`
+
+## Doğrulanmış Yanlış Pozitif (FPR) Sonuçları (`partial_page_scale_offset_search` Açık)
+
+Kısmi sayfa ölçek (`0.90–1.10`) ve ofset aramasında en az **2 bağımsız blok uzlaşısı + CRC-16 + BCH(96,40, t=9)** kabul kuralıyla ölçülen ampirik yanlış pozitif oranları (`scripts/eval_partial_fpr.py`, kaynak: `runs/partial_fpr_audit/partial_fpr_results.json`):
+
+| Veri Kümesi (Kırpık `%55–72` Yükseklik + Kısmi Arama) | Görüntü | Toplam Ofset/Ölçek Çağrısı | Tekil Karo Çözümü | Yanlış Pozitif | Ampirik FPR |
+|---|---:|---:|---:|---:|---:|
+| Filigransız sentetik belgeler | 1.000 | 14.302 | 205.003 | **0** | **0.0000** |
+| Filigransız gerçek taranmış FUNSD formları | 50 | 722 | 10.382 | **0** | **0.0000** |
+| **Toplam** | **1.050** | **15.024** | **215.385** | **0** | **0.0000** |
+
+*(Not: Filigransız gerçek ekran-kamera fotoğrafı henüz depoda bulunmadığından ayrı olarak doğrulanamadı.)*
